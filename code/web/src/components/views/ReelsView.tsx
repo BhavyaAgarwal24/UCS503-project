@@ -21,6 +21,7 @@ import {
   Trash2,
   Users,
   Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import type { Reel } from "../../types/social";
@@ -49,6 +50,8 @@ type ReelCardProps = {
   joined: boolean;
   own: boolean;
   menuOpen: boolean;
+  muted: boolean;
+  onToggleMute: () => void;
   onActive: (id: number) => void;
   onLike: () => void;
   onSave: () => void;
@@ -60,8 +63,15 @@ type ReelCardProps = {
   onDelete: () => void;
 };
 
-function LocalVideo({ src, active }: { src: string; active: boolean }) {
+function LocalVideo({ src, active, muted }: { src: string; active: boolean; muted: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    video.muted = muted;
+    video.volume = 1;
+  }, [muted]);
 
   useEffect(() => {
     const video = ref.current;
@@ -77,7 +87,7 @@ function LocalVideo({ src, active }: { src: string; active: boolean }) {
       ref={ref}
       className="absolute inset-0 size-full object-cover"
       src={src}
-      muted
+      muted={muted}
       loop
       playsInline
       preload="metadata"
@@ -93,6 +103,8 @@ function ReelCard({
   joined,
   own,
   menuOpen,
+  muted,
+  onToggleMute,
   onActive,
   onLike,
   onSave,
@@ -138,7 +150,7 @@ function ReelCard({
             alt=""
             loading="lazy"
           />
-          {reel.video ? <LocalVideo src={reel.video} active={active} /> : null}
+          {reel.video ? <LocalVideo src={reel.video} active={active} muted={muted} /> : null}
           <span className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/25" />
           <div className="absolute left-4 right-4 top-4 flex items-center justify-between">
             <span className="rounded-full bg-black/45 px-3 py-1.5 text-[9px] font-bold uppercase tracking-[.15em] backdrop-blur-md">
@@ -166,10 +178,16 @@ function ReelCard({
               {!own ? <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${joined ? "bg-white text-black" : "bg-[#ed111c] text-white"}`}>{joined ? "Following" : "Follow"}</span> : null}
             </button>
             <p className="mt-3 text-sm leading-5 text-white/90">{reel.caption}</p>
-            <div className="mt-3 flex max-w-full items-center gap-2 rounded-sm bg-black/45 px-3 py-2 text-white/90 backdrop-blur-md" aria-label={`Sound: ${reel.audio}`}>
-              <Volume2 className="shrink-0" size={14}/>
-              <span className="min-w-0"><small className="block text-[8px] font-bold uppercase tracking-[.16em] text-white/55">Sound</small><strong className="block truncate text-[10px] font-medium">{reel.audio || "Original campus audio"}</strong></span>
-            </div>
+            <button
+              type="button"
+              className="mt-3 flex max-w-full items-center gap-2 rounded-sm bg-black/45 px-3 py-2 text-left text-white/90 backdrop-blur-md transition active:scale-[.98] motion-reduce:transform-none motion-reduce:transition-none"
+              onClick={onToggleMute}
+              aria-pressed={!muted}
+              aria-label={`${muted ? "Turn sound on" : "Mute sound"}. Sound: ${reel.audio}`}
+            >
+              {muted ? <VolumeX className="shrink-0" size={14}/> : <Volume2 className="shrink-0" size={14}/>}
+              <span className="min-w-0"><small className="block text-[8px] font-bold uppercase tracking-[.16em] text-white/55">{muted ? "Muted · tap for sound" : "Sound on"}</small><strong className="block truncate text-[10px] font-medium">{reel.audio || "Original campus audio"}</strong></span>
+            </button>
           </div>
           <div className="absolute bottom-5 right-3 grid gap-3">
             <button className="grid justify-items-center gap-1 text-[9px]" onClick={onLike} aria-label={liked ? "Unlike reel" : "Like reel"}><span className={`grid size-11 place-items-center rounded-full backdrop-blur-md transition duration-150 active:scale-90 motion-reduce:transform-none motion-reduce:transition-none ${liked ? "bg-[#ed111c]" : "bg-black/45"}`}><Heart size={20} fill={liked ? "currentColor" : "none"}/></span>{reel.likes}</button>
@@ -222,6 +240,7 @@ export function ReelsView({
   }, [reels, username]);
   const [visibleCount, setVisibleCount] = useState(() => Math.min(5, orderedReels.length));
   const [activeId, setActiveId] = useState<number | null>(orderedReels[0]?.id ?? null);
+  const [muted, setMuted] = useState(true);
   const [menuId, setMenuId] = useState<number | null>(null);
   const [editing, setEditing] = useState<Reel | null>(null);
   const [caption, setCaption] = useState("");
@@ -334,6 +353,8 @@ export function ReelsView({
             joined={following.has(`@${reel.creator}`)}
             own={reel.creator === username}
             menuOpen={menuId === reel.id}
+            muted={muted}
+            onToggleMute={() => setMuted((current) => !current)}
             onActive={setActiveId}
             onLike={() => toggleLike(reel.id)}
             onSave={() => toggleSave(reel.id)}
