@@ -7,12 +7,14 @@ import { PageHeader } from "../ui/PageHeader";
 import { StatePanel } from "../ui/StatePanel";
 import { MotionReveal } from "../ui/Motion";
 
-type Props = { onFollow: (handle: string) => Promise<ConnectionResult | null> };
+type Props = { onFollow: (handle: string) => Promise<ConnectionResult | null>; following: Set<string> };
 
-export function NotificationsView({ onFollow }: Props) {
+export function NotificationsView({ onFollow, following }: Props) {
   const [items, setItems] = useState<BackendNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [connecting, setConnecting] = useState<Set<number>>(() => new Set());
+  const [connected, setConnected] = useState<Set<string>>(() => new Set());
   const refresh = useCallback(async () => {
     try { setItems(await loadBackendNotifications()); setError(""); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Activity could not be loaded."); }
@@ -37,6 +39,22 @@ export function NotificationsView({ onFollow }: Props) {
     try { await deleteBackendNotification(id); setItems((all) => all.filter((row) => row.id !== id)); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not remove activity."); }
   };
+  const connect = async (item: BackendNotification) => {
+    if (!item.username || connecting.has(item.id)) return;
+    const handle = `@${item.username}`;
+    if (following.has(handle) || connected.has(handle)) return;
+    setConnecting((current) => new Set(current).add(item.id));
+    setError("");
+    try {
+      const result = await onFollow(handle);
+      if (result?.connected) setConnected((current) => new Set(current).add(`@${result.target.username}`));
+      else setError("Could not connect to this person. Please try again.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not connect to this person.");
+    } finally {
+      setConnecting((current) => { const next = new Set(current); next.delete(item.id); return next; });
+    }
+  };
 
   return <section className="mx-auto min-h-screen w-full max-w-3xl">
     <PageHeader title="Activity" eyebrow="What changed" />
@@ -47,7 +65,7 @@ export function NotificationsView({ onFollow }: Props) {
         <Avatar src={item.avatar} />
         <button className="min-w-0 flex-1 text-left text-sm" onClick={() => void markRead(item)}><b>{item.user}</b> {item.text} <span className="text-neutral-500 dark:text-neutral-400">{item.time}</span></button>
         {item.image && <img className="size-11 rounded object-cover" src={item.image} alt="Related campus update" />}
-        {item.follow && item.username && <button className="rounded-sm bg-[#ed111c] px-4 py-2 text-xs font-semibold text-white" onClick={() => void onFollow(`@${item.username}`)}>Connect</button>}
+        {item.follow && item.username && <button className="rounded-sm bg-[#ed111c] px-4 py-2 text-xs font-semibold text-white disabled:cursor-default disabled:bg-neutral-400" disabled={connecting.has(item.id) || following.has(`@${item.username}`) || connected.has(`@${item.username}`)} onClick={() => void connect(item)}>{connecting.has(item.id) ? "Connecting…" : following.has(`@${item.username}`) || connected.has(`@${item.username}`) ? "Connected" : "Connect"}</button>}
         {!item.read && <i aria-label="Unread" className="size-2 shrink-0 rounded-full bg-[#ed111c]" />}
         <button aria-label="Delete notification" className="rounded p-2 text-neutral-400 hover:text-red-600" onClick={() => void remove(item.id)}><Trash2 size={15}/></button>
       </MotionReveal>)}</div> : <div className="py-14 text-center text-neutral-400"><Bell className="mx-auto" size={32}/><p className="mt-3 text-sm">You’re all caught up</p></div>}

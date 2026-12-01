@@ -25,7 +25,6 @@ type AuthScreenProps = {
 type AuthStep = "signin" | "signup" | "onboarding";
 type AuthCredentials =
   | { mode: "login"; email: string; password: string }
-  | { mode: "register"; password: string }
   | { mode: "google-register"; password: string };
 
 export function AuthScreen({
@@ -102,11 +101,10 @@ export function AuthScreen({
 
   const startSignup = (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) {
-      setError("Enter your full name.");
+    if (!googleVerified) {
+      setError("Continue with Google to verify your TIET identity first.");
       return;
     }
-    if (!validateThaparEmail()) return;
     if (password.length < 6) {
       setError("Password must contain at least 6 characters.");
       return;
@@ -139,7 +137,7 @@ export function AuthScreen({
       following: 0,
     };
     try {
-      await onAuthenticated(profile, { mode: googleVerified ? "google-register" : "register", password });
+      await onAuthenticated(profile, { mode: "google-register", password });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Account creation failed. Please try again.");
     }
@@ -277,7 +275,7 @@ export function AuthScreen({
                 </button>
                 <h2 className="text-xl font-semibold">Create your account</h2>
                 <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-                  Verify your TIET identity with Google or enter your institute details.
+                  Verify your TIET identity with Google to create an account.
                 </p>
                 {!googleVerified ? (
                   <>
@@ -289,9 +287,6 @@ export function AuthScreen({
                       <span className="text-lg font-bold text-[#4285f4]">G</span>
                       Continue with Google
                     </button>
-                    <div className="my-5 flex items-center gap-3 text-xs font-semibold text-neutral-400">
-                      <span className="h-px flex-1 bg-neutral-200" />OR<span className="h-px flex-1 bg-neutral-200" />
-                    </div>
                   </>
                 ) : (
                   <p className="mt-5 rounded-sm bg-green-50 px-3 py-2 text-xs text-green-800">
@@ -299,10 +294,7 @@ export function AuthScreen({
                   </p>
                 )}
                 <form className="mt-7 grid gap-3" onSubmit={startSignup}>
-                  {!googleVerified ? <>
-                    <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="Full name" />
-                    <input className={inputClass} type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} onBlur={() => email.trim() && validateThaparEmail()} placeholder="name@thapar.edu" />
-                  </> : null}
+                  {googleVerified ? <>
                   <input
                     className={inputClass}
                     type="password"
@@ -313,9 +305,8 @@ export function AuthScreen({
                   {error ? (
                     <p className="text-xs font-medium text-red-500">{error}</p>
                   ) : null}
-                  <button className={`${primaryButton} mt-2`} type="submit">
-                    {googleVerified ? "Set password and continue" : "Verify and continue"} <ArrowRight size={17} />
-                  </button>
+                  <button className={`${primaryButton} mt-2`} type="submit">Set password and continue <ArrowRight size={17} /></button>
+                  </> : null}
                 </form>
                 <p className="mt-6 text-center text-xs leading-5 text-neutral-400">
                   By continuing, you agree to the campus community guidelines

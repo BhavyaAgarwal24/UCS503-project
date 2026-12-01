@@ -43,7 +43,9 @@ app.use((req, res, next) => {
   if (origin && !allowedOrigins.has(origin) && !(process.env.NODE_ENV !== "production" && origins.includes(origin))) return fail(res, 403, "Request origin is not allowed.");
   next();
 });
-app.use("/api/auth", rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false }));
+app.use("/api/auth/login",rateLimit({windowMs:15*60_000,limit:30,standardHeaders:"draft-8",legacyHeaders:false}));
+app.use("/api/auth/password-reset/request",rateLimit({windowMs:15*60_000,limit:5,standardHeaders:"draft-8",legacyHeaders:false}));
+app.use("/api/auth/google",rateLimit({windowMs:15*60_000,limit:30,standardHeaders:"draft-8",legacyHeaders:false}));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: "draft-8", legacyHeaders: false, skip: (req) => req.path === "/health" }));
 
 const userSchema = z.object({ name: z.string().trim().min(2).max(80), username: z.string().trim().transform((v) => v.replace(/^@/, "").toLowerCase()).regex(/^[a-z0-9._]{3,30}$/), email: z.string().trim().email().transform((v) => v.toLowerCase()), password: z.string().min(8).max(256), branch: z.string().trim().max(100).optional(), year: z.string().trim().max(50).optional() });
@@ -139,17 +141,28 @@ app.post("/api/auth/login", asyncRoute(async (req, res) => {
   await issueSession(res, result.rows[0].id);
   res.json({ user: await userById(result.rows[0].id) });
 }));
-app.post("/api/auth/register", asyncRoute(async (req, res) => {
-  const data = userSchema.parse(req.body);
-  if (!/^[^\s@]+@thapar\.edu$/i.test(data.email)) return fail(res, 400, "Use a verified Thapar email address ending in @thapar.edu.");
-  const salt = randomBytes(16).toString("hex");
-  const id = `user-${randomBytes(12).toString("hex")}`;
-  const result = await pool.query(`INSERT INTO users(id,name,username,email,avatar,bio,branch,year,password_salt,password_hash)
-    VALUES($1,$2,$3,$4,'/avatar-blank.svg',$5,$6,$7,$8,$9) RETURNING id`, [id, data.name, data.username, data.email, `${data.branch ?? "Computer Science"} · ${data.year ?? "First year"}`, data.branch ?? "Computer Science", data.year ?? "First year", salt, passwordDigest(data.password, salt)]);
-  await pool.query("INSERT INTO user_settings(user_id) VALUES($1)", [result.rows[0].id]);
-  await issueSession(res, id);
-  res.status(201).json({ user: await userById(id) });
+app.post("/api/auth/password-reset/request", asyncRoute(async (req, res) => {
+  const email = text(req.body?.email,254).toLowerCase();
+  const separator=email.indexOf("@");
+  if(separator<1||separator!==email.lastIndexOf("@")||email.slice(separator)!=="@thapar.edu"||email.split("").some((character)=>character.charCodeAt(0)<=32)) return fail(res,400,"Use your official @thapar.edu email address.");
+  if(process.env.NODE_ENV==="production") return fail(res,503,"Password recovery email is not configured on this server.");
+  const user=await pool.query("SELECT id FROM users WHERE email=$1",[email]);
+  if(!user.rowCount) return res.json({ok:true});
+  const token=randomBytes(32).toString("base64url");
+  await pool.query("DELETE FROM password_reset_tokens WHERE user_id=$1",[user.rows[0].id]);
+  await pool.query("INSERT INTO password_reset_tokens(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '15 minutes')",[digest(token),user.rows[0].id]);
+  const resetUrl=new URL("/reset-password",webOrigin);resetUrl.searchParams.set("token",token);
+  res.json({ok:true,resetUrl:resetUrl.toString()});
 }));
+app.post("/api/auth/password-reset/complete",asyncRoute(async(req,res)=>{
+  const token=text(req.body?.token,256);const password=typeof req.body?.password==="string"?req.body.password:"";
+  if(!token||password.length<8||password.length>256)return fail(res,400,"Use a reset link and a password with at least 8 characters.");
+  const reset=await pool.query("SELECT user_id FROM password_reset_tokens WHERE token_hash=$1 AND expires_at>now()",[digest(token)]);
+  if(!reset.rowCount)return fail(res,400,"This reset link is invalid or has expired. Request a new one.");
+  const salt=randomBytes(16).toString("hex");
+  await withTransaction(async(client)=>{await client.query("UPDATE users SET password_salt=$1,password_hash=$2 WHERE id=$3",[salt,passwordDigest(password,salt),reset.rows[0].user_id]);await client.query("DELETE FROM sessions WHERE user_id=$1",[reset.rows[0].user_id]);await client.query("DELETE FROM password_reset_tokens WHERE user_id=$1",[reset.rows[0].user_id]);});
+  res.json({ok:true});
+}));app.post("/api/auth/register", (_req, res) => fail(res, 403, "Complete Google verification before creating an account."));
 app.post("/api/auth/logout", asyncRoute(async (req, res) => {
   const token = sessionToken(req);
   if (token) await pool.query("DELETE FROM sessions WHERE token_hash=$1", [digest(token)]);

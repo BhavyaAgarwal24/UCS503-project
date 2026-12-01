@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   Bookmark,
   Check,
-  Clock3,
   MapPin,
   MoreHorizontal,
   Users,
@@ -122,9 +121,6 @@ export function PostCard({
           </span>
           <span className="flex items-center gap-1.5">
             <Users size={13} /> {post.likes.toLocaleString()} interested
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Clock3 size={13} /> {post.comments} conversations
           </span>
         </div>
         <div className="mt-auto flex items-center gap-2 pt-6">

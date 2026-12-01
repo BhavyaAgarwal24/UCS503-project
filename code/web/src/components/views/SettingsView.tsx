@@ -12,7 +12,6 @@ type SettingsViewProps = {
   onToggleTheme: () => void;
   onUpdate: (user: UserProfile) => Promise<UserProfile>;
   onLogout: () => void;
-  onPasswordReset: () => void;
   onDeleteAccount: () => void;
 };
 
@@ -22,7 +21,6 @@ export function SettingsView({
   onToggleTheme,
   onUpdate,
   onLogout,
-  onPasswordReset,
   onDeleteAccount,
 }: SettingsViewProps) {
   const [name, setName] = useState(user.name);
@@ -207,18 +205,6 @@ export function SettingsView({
             <span className="text-xs text-neutral-400">Verified</span>
           </div>
         </div>
-        <button
-          className="mt-5 flex w-full items-center justify-between rounded-sm border border-black/10 p-4 text-left transition duration-150 hover:border-black/25 hover:bg-white active:scale-[.995] dark:border-white/10 dark:hover:border-white/25 dark:hover:bg-white/5 motion-reduce:transform-none motion-reduce:transition-none"
-          onClick={onPasswordReset}
-        >
-          <span>
-            <b className="block text-sm">Change password</b>
-            <small className="text-neutral-500 dark:text-neutral-400">
-              Send a reset link to your TIET email
-            </small>
-          </span>
-          <Lock size={19} />
-        </button>
         <button
           className="mt-5 flex w-full items-center justify-center gap-2 rounded-sm border border-red-200 p-4 text-sm font-semibold text-red-500 hover:bg-red-50"
           onClick={onLogout}

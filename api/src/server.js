@@ -1,4 +1,4 @@
-ï»¿import express from "express";
+import express from "express";
 import { DatabaseSync } from "node:sqlite";
 import helmet from "helmet";
 import cors from "cors";
@@ -31,13 +31,29 @@ db.exec(`
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at INTEGER NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS google_registrations (
+  CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL
+  );  CREATE TABLE IF NOT EXISTS google_registrations (
     token_hash TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, expires_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS posts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     caption TEXT NOT NULL, image TEXT NOT NULL, place TEXT NOT NULL DEFAULT 'TIET Campus', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
+  CREATE TABLE IF NOT EXISTS post_likes (post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(post_id,user_id));
+  CREATE TABLE IF NOT EXISTS bookmarks (post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(post_id,user_id));
+  CREATE TABLE IF NOT EXISTS archived_posts (post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(post_id,user_id));
+  CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE, text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 2000), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS stories (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_url TEXT NOT NULL, media_type TEXT NOT NULL CHECK(media_type IN ('image','video')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS story_views (story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, viewer_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, viewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(story_id,viewer_id));
+  CREATE TABLE IF NOT EXISTS story_highlights (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id,story_id));
+  CREATE TABLE IF NOT EXISTS reels (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, caption TEXT NOT NULL DEFAULT '', video_url TEXT NOT NULL, thumbnail_url TEXT NOT NULL, audio TEXT NOT NULL DEFAULT 'Original audio', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS reel_likes (reel_id INTEGER NOT NULL REFERENCES reels(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(reel_id,user_id));
+  CREATE TABLE IF NOT EXISTS reel_bookmarks (reel_id INTEGER NOT NULL REFERENCES reels(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(reel_id,user_id));
+  CREATE TABLE IF NOT EXISTS reel_comments (id INTEGER PRIMARY KEY AUTOINCREMENT, reel_id INTEGER NOT NULL REFERENCES reels(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 2000), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+  CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, actor_id TEXT REFERENCES users(id) ON DELETE SET NULL, type TEXT NOT NULL CHECK(type IN ('follow','like','comment','reply','reel_like','reel_comment')), post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE, reel_id INTEGER REFERENCES reels(id) ON DELETE CASCADE, comment_id INTEGER REFERENCES comments(id) ON DELETE CASCADE, dedupe_key TEXT NOT NULL, read_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(recipient_id,dedupe_key));
+  CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, private_account INTEGER NOT NULL DEFAULT 0, push_notifications INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
   CREATE TABLE IF NOT EXISTS connections (
     follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     followed_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -69,7 +85,7 @@ if (!demo) {
   db.prepare(`INSERT INTO users (id,name,username,email,avatar,bio,branch,year,followers,following,password_salt,password_hash)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
     "user-john", "John Doe", "johndoe", "john.doe@thapar.edu", "/pratham-ranka.webp",
-    "Computer Engineering Â· campus builder", "Computer Engineering", "Third year", 1248, 486,
+    "Computer Engineering · campus builder", "Computer Engineering", "Third year", 1248, 486,
     defaultSalt, demoPasswordHash,
   );
 }
@@ -90,7 +106,9 @@ app.use(cors({ origin(origin, callback) {
   return callback(new Error("Origin is not allowed."));
 }, credentials: true }));
 app.use(express.json({ limit: "10mb" }));
-app.use("/api/auth", rateLimit({ windowMs: 15 * 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }));
+app.use("/api/auth/login",rateLimit({windowMs:15*60_000,limit:30,standardHeaders:true,legacyHeaders:false}));
+app.use("/api/auth/password-reset/request",rateLimit({windowMs:15*60_000,limit:5,standardHeaders:true,legacyHeaders:false}));
+app.use("/api/auth/google",rateLimit({windowMs:15*60_000,limit:30,standardHeaders:true,legacyHeaders:false}));
 app.use((req, res, next) => {
   if (["POST", "PATCH", "DELETE"].includes(req.method)) {
     const origin = req.get("origin");
@@ -155,7 +173,32 @@ app.post("/api/auth/login", (req, res) => {
   issueSession(res, user.id);
   res.json({ user: toUser(user) });
 });
-app.get("/api/auth/google/register", (req, res) => {
+app.post("/api/auth/password-reset/request", (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const separator = email.indexOf("@");
+  if (separator < 1 || separator !== email.lastIndexOf("@") || email.slice(separator) !== "@thapar.edu" || email.split("").some((character) => character.charCodeAt(0) <= 32)) return error(res, 400, "Use your official @thapar.edu email address.");
+  if (process.env.NODE_ENV === "production") return error(res, 503, "Password recovery email is not configured on this server.");
+  const user = userSelect.get(email);
+  if (!user) return res.json({ ok: true });
+  const token = randomBytes(32).toString("base64url");
+  db.prepare("DELETE FROM password_reset_tokens WHERE user_id=?").run(user.id);
+  db.prepare("INSERT INTO password_reset_tokens(token_hash,user_id,expires_at) VALUES(?,?,?)").run(tokenDigest(token),user.id,Date.now()+15*60_000);
+  const resetUrl = new URL("/reset-password", webOrigin); resetUrl.searchParams.set("token",token);
+  res.json({ ok: true, resetUrl: resetUrl.toString() });
+});
+app.post("/api/auth/password-reset/complete", (req, res) => {
+  const token = typeof req.body?.token === "string" ? req.body.token : "";
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  if (!token || password.length < 8 || password.length > 256) return error(res, 400, "Use a reset link and a password with at least 8 characters.");
+  const reset = db.prepare("SELECT user_id FROM password_reset_tokens WHERE token_hash=? AND expires_at>?").get(tokenDigest(token),Date.now());
+  if (!reset) return error(res, 400, "This reset link is invalid or has expired. Request a new one.");
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password,salt,64).toString("hex");
+  db.prepare("UPDATE users SET password_salt=?,password_hash=? WHERE id=?").run(salt,hash,reset.user_id);
+  db.prepare("DELETE FROM sessions WHERE user_id=?").run(reset.user_id);
+  db.prepare("DELETE FROM password_reset_tokens WHERE user_id=?").run(reset.user_id);
+  res.json({ ok: true });
+});app.get("/api/auth/google/register", (req, res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId || !process.env.GOOGLE_CLIENT_SECRET) return redirectToWeb(res, "authError", "google_not_configured");
   const state = randomBytes(32).toString("base64url");
@@ -230,7 +273,7 @@ app.post("/api/auth/google/complete", (req, res) => {
   const hash = scryptSync(password, salt, 64).toString("hex");
   const branch = typeof req.body?.branch === "string" ? req.body.branch : "Computer Science";
   const year = typeof req.body?.year === "string" ? req.body.year : "First year";
-  const user = { id, name: pending.name, username, email: pending.email, avatar: "/avatar-blank.svg", bio: `${branch} Â· ${year}`, branch, year, followers: 0, following: 0 };
+  const user = { id, name: pending.name, username, email: pending.email, avatar: "/avatar-blank.svg", bio: `${branch} · ${year}`, branch, year, followers: 0, following: 0 };
   db.prepare(`INSERT INTO users (id,name,username,email,avatar,bio,branch,year,password_salt,password_hash)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(user.id,user.name,user.username,user.email,user.avatar,user.bio,user.branch,user.year,salt,hash);
   db.prepare("DELETE FROM google_registrations WHERE token_hash = ?").run(pending.token_hash);
@@ -238,27 +281,7 @@ app.post("/api/auth/google/complete", (req, res) => {
   issueSession(res, id);
   res.status(201).json({ user });
 });
-app.post("/api/auth/register", (req, res) => {
-  const { name, username, email, password, branch, year } = req.body ?? {};
-  const cleanName = typeof name === "string" ? name.trim() : "";
-  const cleanUsername = typeof username === "string" ? username.trim().replace(/^@/, "").toLowerCase() : "";
-  const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-  if (cleanName.length < 2 || cleanUsername.length < 3 || !/^[a-z0-9._]+$/.test(cleanUsername)) return error(res, 400, "Enter a valid name and username (at least 3 letters, numbers, dots, or underscores).");
-  if (!/^[^\s@]+@thapar\.edu$/.test(cleanEmail)) return error(res, 400, "Use an email address ending in @thapar.edu.");
-  if (typeof password !== "string" || password.length < 6) return error(res, 400, "Password must contain at least 6 characters.");
-  if (userSelect.get(cleanEmail)) return error(res, 409, "An account with this email already exists.");
-  if (db.prepare("SELECT id FROM users WHERE username = ?").get(cleanUsername)) return error(res, 409, "That username is already taken.");
-  const id = `user-${randomBytes(12).toString("hex")}`;
-  const salt = randomBytes(16).toString("hex");
-  const hash = scryptSync(password, salt, 64).toString("hex");
-  const user = { id, name: cleanName, username: cleanUsername, email: cleanEmail, avatar: "/avatar-blank.svg", bio: `${branch ?? "Computer Science"} Â· ${year ?? "First year"}`, branch: branch ?? "Computer Science", year: year ?? "First year", followers: 0, following: 0 };
-  try {
-    db.prepare(`INSERT INTO users (id,name,username,email,avatar,bio,branch,year,password_salt,password_hash)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(user.id,user.name,user.username,user.email,user.avatar,user.bio,user.branch,user.year,salt,hash);
-  } catch { return error(res, 409, "That email or username is already registered."); }
-  issueSession(res, id);
-  res.status(201).json({ user });
-});
+app.post("/api/auth/register", (_req, res) => error(res, 403, "Complete Google verification before creating an account."));
 app.post("/api/auth/logout", (req, res) => {
   const token = cookieValue(req.headers.cookie, cookieName);
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenDigest(token));
@@ -329,9 +352,11 @@ app.post("/api/users/:username/connect", requireUser, (req, res) => {
   let connected;
   if (existing) {
     db.prepare("DELETE FROM connections WHERE follower_id = ? AND followed_id = ?").run(req.user.id, target.id);
+    db.prepare("DELETE FROM notifications WHERE recipient_id=? AND actor_id=? AND type='follow' AND dedupe_key=?").run(target.id, req.user.id, `follow:${req.user.id}`);
     connected = false;
   } else {
     db.prepare("INSERT INTO connections (follower_id,followed_id) VALUES (?,?)").run(req.user.id, target.id);
+    addNotification(target.id, req.user.id, "follow", `follow:${req.user.id}`);
     connected = true;
   }
   const currentUser = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
@@ -446,10 +471,17 @@ const postSelect = `SELECT p.*, u.name AS author, u.username AS handle, u.avatar
   FROM posts p JOIN users u ON u.id = p.user_id`;
 const toPost = (row) => ({ id: row.id, author: row.author, handle: row.handle, avatar: row.avatar, image: row.image, place: row.place,
   time: "Just now", caption: row.caption, likes: 0, comments: 0, tags: [...new Set((row.caption.match(/#[\w]+/g) ?? []))],
-  authorType: "student", context: `${row.branch} Â· ${row.year}` });
-app.get("/api/posts/feed", (_req, res) => {
+  authorType: "student", context: `${row.branch} · ${row.year}` });
+const enrichPost = (row, viewerId) => ({
+  ...toPost(row),
+  likes: db.prepare("SELECT count(*) count FROM post_likes WHERE post_id=?").get(row.id).count,
+  comments: db.prepare("SELECT count(*) count FROM comments WHERE post_id=? AND parent_id IS NULL").get(row.id).count,
+  liked: Boolean(viewerId && db.prepare("SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?").get(row.id, viewerId)),
+  saved: Boolean(viewerId && db.prepare("SELECT 1 FROM bookmarks WHERE post_id=? AND user_id=?").get(row.id, viewerId)),
+});
+app.get("/api/posts/feed", (req, res) => {
   const rows = db.prepare(`${postSelect} ORDER BY p.id DESC LIMIT 50`).all();
-  res.json({ posts: rows.map(toPost) });
+  res.json({ posts: rows.map((row) => enrichPost(row, req.user?.id)) });
 });
 app.post("/api/posts", requireUser, (req, res) => {
   const caption = typeof req.body?.caption === "string" ? req.body.caption.trim() : "";
@@ -459,7 +491,7 @@ app.post("/api/posts", requireUser, (req, res) => {
   if (!/^https?:\/\//.test(image) && !/^data:image\/(png|jpe?g|webp|gif);base64,/.test(image)) return error(res, 400, "Posts must use an image URL or supported image upload.");
   const result = db.prepare("INSERT INTO posts (user_id,caption,image) VALUES (?,?,?)").run(req.user.id, caption, image);
   const row = db.prepare(`${postSelect} WHERE p.id = ?`).get(Number(result.lastInsertRowid));
-  res.status(201).json({ post: toPost(row) });
+  res.status(201).json({ post: enrichPost(row, req.user.id) });
 });
 app.patch("/api/posts/:id", requireUser, (req, res) => {
   const caption = typeof req.body?.caption === "string" ? req.body.caption.trim() : "";
@@ -467,13 +499,175 @@ app.patch("/api/posts/:id", requireUser, (req, res) => {
   const result = db.prepare("UPDATE posts SET caption = ? WHERE id = ? AND user_id = ?").run(caption, Number(req.params.id), req.user.id);
   if (!result.changes) return error(res, 404, "Post not found or you do not own it.");
   const row = db.prepare(`${postSelect} WHERE p.id = ?`).get(Number(req.params.id));
-  res.json({ post: toPost(row) });
+  res.json({ post: enrichPost(row, req.user.id) });
 });
 app.delete("/api/posts/:id", requireUser, (req, res) => {
   const result = db.prepare("DELETE FROM posts WHERE id = ? AND user_id = ?").run(Number(req.params.id), req.user.id);
   if (!result.changes) return error(res, 404, "Post not found or you do not own it.");
   res.json({ ok: true });
 });
+
+const addNotification = (recipient, actor, type, key, postId = null, reelId = null, commentId = null) => {
+  if (!recipient || recipient === actor) return;
+  db.prepare("INSERT OR IGNORE INTO notifications(recipient_id,actor_id,type,post_id,reel_id,comment_id,dedupe_key) VALUES(?,?,?,?,?,?,?)").run(recipient, actor, type, postId, reelId, commentId, key);
+};
+const commentShape = (row) => ({ id: Number(row.id), postId: row.post_id ? Number(row.post_id) : undefined,
+  parentId: row.parent_id ? Number(row.parent_id) : null, text: row.text, time: messageTime(row.created_at),
+  author: { id: row.author_id, name: row.name, username: row.username, avatar: row.avatar } });
+app.post("/api/posts/:id/like", requireUser, (req, res) => {
+  const post = db.prepare("SELECT user_id FROM posts WHERE id=?").get(Number(req.params.id));
+  if (!post) return error(res, 404, "That post could not be found.");
+  const result = db.prepare("INSERT OR IGNORE INTO post_likes(post_id,user_id) VALUES(?,?)").run(Number(req.params.id), req.user.id);
+  if (result.changes) addNotification(post.user_id, req.user.id, "like", `post-like:${req.user.id}:${req.params.id}`, Number(req.params.id));
+  const count = db.prepare("SELECT count(*) count FROM post_likes WHERE post_id=?").get(Number(req.params.id)).count;
+  res.json({ liked: true, likes: count });
+});
+app.delete("/api/posts/:id/like", requireUser, (req, res) => {
+  db.prepare("DELETE FROM post_likes WHERE post_id=? AND user_id=?").run(Number(req.params.id), req.user.id);
+  db.prepare("DELETE FROM notifications WHERE recipient_id=(SELECT user_id FROM posts WHERE id=?) AND actor_id=? AND type='like' AND post_id=?").run(Number(req.params.id), req.user.id, Number(req.params.id));
+  res.json({ liked: false, likes: db.prepare("SELECT count(*) count FROM post_likes WHERE post_id=?").get(Number(req.params.id)).count });
+});
+app.get("/api/posts/:id/likes", (req, res) => res.json({ users: db.prepare("SELECT u.username,u.name,u.avatar FROM post_likes l JOIN users u ON u.id=l.user_id WHERE l.post_id=? ORDER BY l.created_at DESC").all(Number(req.params.id)) }));
+const postCollection = (table, ownerOnly = false) => (req, res) => {
+  const id = Number(req.params.id);
+  const post = db.prepare("SELECT user_id FROM posts WHERE id=?").get(id);
+  if (!post) return error(res, 404, "That post could not be found.");
+  if (ownerOnly && post.user_id !== req.user.id) return error(res, 403, "Only the post author can archive this post.");
+  if (req.method === "POST") db.prepare(`INSERT OR IGNORE INTO ${table}(post_id,user_id) VALUES(?,?)`).run(id, req.user.id);
+  else db.prepare(`DELETE FROM ${table} WHERE post_id=? AND user_id=?`).run(id, req.user.id);
+  res.json({ active: req.method === "POST" });
+};
+app.post("/api/posts/:id/bookmark", requireUser, postCollection("bookmarks"));
+app.delete("/api/posts/:id/bookmark", requireUser, postCollection("bookmarks"));
+app.post("/api/posts/:id/archive", requireUser, postCollection("archived_posts", true));
+app.delete("/api/posts/:id/archive", requireUser, postCollection("archived_posts", true));
+for (const [path, table] of [["saved", "bookmarks"], ["archived", "archived_posts"]]) {
+  app.get(`/api/posts/${path}`, requireUser, (req, res) => {
+    const rows = db.prepare(`${postSelect} JOIN ${table} x ON x.post_id=p.id AND x.user_id=? ORDER BY x.created_at DESC`).all(req.user.id);
+    res.json({ posts: rows.map((row) => enrichPost(row, req.user.id)) });
+  });
+}
+app.get("/api/posts/:id/comments", (req, res) => {
+  const postId = Number(req.params.id);
+  if (!db.prepare("SELECT 1 FROM posts WHERE id=?").get(postId)) return error(res, 404, "That post could not be found.");
+  const rows = db.prepare("SELECT c.*,u.id author_id,u.name,u.username,u.avatar FROM comments c JOIN users u ON u.id=c.user_id WHERE c.post_id=? ORDER BY c.created_at,c.id").all(postId);
+  res.json({ comments: rows.map(commentShape) });
+});
+app.post("/api/posts/:id/comments", requireUser, (req, res) => {
+  const postId = Number(req.params.id); const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  const post = db.prepare("SELECT user_id FROM posts WHERE id=?").get(postId);
+  if (!post) return error(res, 404, "That post could not be found.");
+  if (!text || text.length > 2000) return error(res, 400, "Write a comment up to 2,000 characters.");
+  const parentId = req.body?.parentId ? Number(req.body.parentId) : null;
+  if (parentId && !db.prepare("SELECT 1 FROM comments WHERE id=? AND post_id=?").get(parentId, postId)) return error(res, 400, "Reply target does not belong to this post.");
+  const inserted = db.prepare("INSERT INTO comments(post_id,user_id,parent_id,text) VALUES(?,?,?,?)").run(postId, req.user.id, parentId, text);
+  const id = Number(inserted.lastInsertRowid);
+  if (parentId) {
+    const parent = db.prepare("SELECT user_id FROM comments WHERE id=?").get(parentId);
+    addNotification(parent.user_id, req.user.id, "reply", `reply:${id}`, postId, null, id);
+  } else addNotification(post.user_id, req.user.id, "comment", `comment:${id}`, postId, null, id);
+  const row = db.prepare("SELECT c.*,u.id author_id,u.name,u.username,u.avatar FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?").get(id);
+  res.status(201).json({ comment: commentShape(row) });
+});
+app.patch("/api/comments/:id", requireUser, (req, res) => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text || text.length > 2000) return error(res, 400, "Write a comment up to 2,000 characters.");
+  const result = db.prepare("UPDATE comments SET text=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").run(text, Number(req.params.id), req.user.id);
+  if (!result.changes) return error(res, 404, "That comment could not be found.");
+  const row = db.prepare("SELECT c.*,u.id author_id,u.name,u.username,u.avatar FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?").get(Number(req.params.id));
+  res.json({ comment: commentShape(row) });
+});
+app.delete("/api/comments/:id", requireUser, (req, res) => {
+  const result = db.prepare("DELETE FROM comments WHERE id=? AND user_id=?").run(Number(req.params.id), req.user.id);
+  if (!result.changes) return error(res, 404, "That comment could not be found.");
+  res.json({ ok: true });
+});
+
+const storySelect = `SELECT s.*,u.name,u.username,u.avatar,(SELECT count(*) FROM story_views v WHERE v.story_id=s.id) views,
+  EXISTS(SELECT 1 FROM story_views v WHERE v.story_id=s.id AND v.viewer_id=?) viewed,
+  EXISTS(SELECT 1 FROM story_highlights h WHERE h.story_id=s.id AND h.user_id=s.user_id) highlighted
+  FROM stories s JOIN users u ON u.id=s.user_id`;
+const storyShape = (row, userId) => ({ id: Number(row.id), username: row.username, name: row.name, avatar: row.avatar, image: row.media_url,
+  mediaType: row.media_type, mine: row.user_id === userId, own: row.user_id === userId, viewed: Boolean(row.viewed), views: Number(row.views),
+  highlighted: Boolean(row.highlighted), createdAt: row.created_at, expiresAt: row.expires_at });
+app.post("/api/stories", requireUser, (req, res) => {
+  const image = typeof req.body?.image === "string" ? req.body.image : "";
+  const mediaType = req.body?.mediaType === "video" ? "video" : "image";
+  if (!image || image.length > 50_000_000 || !(mediaType === "video" ? /^(https?:\/\/|data:video\/)/i : /^(https?:\/\/|data:image\/)/i).test(image)) return error(res, 400, "Choose a supported image or video under 50 MB.");
+  const result = db.prepare("INSERT INTO stories(user_id,media_url,media_type,expires_at) VALUES(?,?,?,?)").run(req.user.id, image, mediaType, new Date(Date.now()+86400000).toISOString());
+  const row = db.prepare(`${storySelect} WHERE s.id=?`).get(req.user.id, Number(result.lastInsertRowid));
+  res.status(201).json({ story: storyShape(row, req.user.id) });
+});
+app.get("/api/stories/feed", requireUser, (req, res) => {
+  const rows = db.prepare(`${storySelect} WHERE s.expires_at>datetime('now') AND (s.user_id=? OR EXISTS(SELECT 1 FROM connections c WHERE c.follower_id=? AND c.followed_id=s.user_id)) ORDER BY s.created_at`).all(req.user.id, req.user.id, req.user.id);
+  res.json({ stories: rows.map((row) => storyShape(row, req.user.id)) });
+});
+app.get("/api/stories/highlights", requireUser, (req, res) => {
+  const rows = db.prepare(`${storySelect} JOIN story_highlights h ON h.story_id=s.id AND h.user_id=? ORDER BY h.position,h.created_at`).all(req.user.id, req.user.id);
+  res.json({ stories: rows.map((row) => storyShape(row, req.user.id)) });
+});
+app.patch("/api/stories/:id", requireUser, (req, res) => {
+  const image = typeof req.body?.image === "string" ? req.body.image : ""; const mediaType = req.body?.mediaType === "video" ? "video" : "image";
+  const result = db.prepare("UPDATE stories SET media_url=?,media_type=? WHERE id=? AND user_id=?").run(image, mediaType, Number(req.params.id), req.user.id);
+  if (!result.changes) return error(res, 404, "That story could not be found.");
+  res.json({ story: storyShape(db.prepare(`${storySelect} WHERE s.id=?`).get(req.user.id, Number(req.params.id)), req.user.id) });
+});
+app.delete("/api/stories/:id", requireUser, (req, res) => {
+  const result = db.prepare("DELETE FROM stories WHERE id=? AND user_id=?").run(Number(req.params.id), req.user.id);
+  if (!result.changes) return error(res, 404, "That story could not be found."); res.json({ ok: true });
+});
+app.post("/api/stories/:id/view", requireUser, (req, res) => {
+  const id = Number(req.params.id); const story = db.prepare("SELECT user_id FROM stories WHERE id=? AND expires_at>datetime('now')").get(id);
+  if (!story) return error(res, 404, "That story could not be found.");
+  db.prepare("INSERT OR IGNORE INTO story_views(story_id,viewer_id) VALUES(?,?)").run(id, req.user.id);
+  res.json({ viewed: true, views: db.prepare("SELECT count(*) count FROM story_views WHERE story_id=?").get(id).count });
+});
+app.get("/api/stories/:id/views", requireUser, (req, res) => {
+  const story = db.prepare("SELECT 1 FROM stories WHERE id=? AND user_id=?").get(Number(req.params.id), req.user.id);
+  if (!story) return error(res, 404, "That story could not be found.");
+  const viewers = db.prepare("SELECT u.id,u.name,u.username,u.avatar,u.bio,u.branch,u.year,'',0 followers,0 following FROM story_views v JOIN users u ON u.id=v.viewer_id WHERE v.story_id=? ORDER BY v.viewed_at DESC").all(Number(req.params.id));
+  res.json({ viewers: viewers.map((row) => toUser(row)) });
+});
+app.post("/api/stories/:id/highlight", requireUser, (req, res) => {
+  const id = Number(req.params.id); const story = db.prepare("SELECT 1 FROM stories WHERE id=? AND user_id=?").get(id, req.user.id);
+  if (!story) return error(res, 404, "That story could not be found.");
+  db.prepare("INSERT OR IGNORE INTO story_highlights(user_id,story_id) VALUES(?,?)").run(req.user.id,id); res.json({ highlighted: true });
+});
+app.delete("/api/stories/:id/highlight", requireUser, (req, res) => { db.prepare("DELETE FROM story_highlights WHERE user_id=? AND story_id=?").run(req.user.id,Number(req.params.id)); res.json({ highlighted: false }); });
+
+const reelShapeLocal = (row, userId) => ({ id: Number(row.id), creator: row.username, avatar: row.avatar, video: row.video_url, image: row.thumbnail_url,
+  caption: row.caption, likes: String(row.like_count ?? 0), comments: String(row.comment_count ?? 0), audio: row.audio,
+  liked: Boolean(userId && db.prepare("SELECT 1 FROM reel_likes WHERE reel_id=? AND user_id=?").get(row.id,userId)),
+  saved: Boolean(userId && db.prepare("SELECT 1 FROM reel_bookmarks WHERE reel_id=? AND user_id=?").get(row.id,userId)), createdAt: row.created_at });
+const reelSelect = `SELECT r.*,u.username,u.avatar,(SELECT count(*) FROM reel_likes l WHERE l.reel_id=r.id) like_count,
+  (SELECT count(*) FROM reel_comments c WHERE c.reel_id=r.id) comment_count FROM reels r JOIN users u ON u.id=r.user_id`;
+app.post("/api/reels", requireUser, (req,res) => {
+  const video = typeof req.body?.video === "string" ? req.body.video : ""; const caption = typeof req.body?.caption === "string" ? req.body.caption.trim().slice(0,2200) : "";
+  if (!video || video.length > 50_000_000 || !/^(https?:\/\/|data:video\/)/i.test(video)) return error(res,400,"Choose a supported video under 50 MB.");
+  const image = typeof req.body?.thumbnail === "string" ? req.body.thumbnail : "/images/campus.webp";
+  const result = db.prepare("INSERT INTO reels(user_id,caption,video_url,thumbnail_url,audio) VALUES(?,?,?,?,?)").run(req.user.id,caption,video,image,typeof req.body?.audio === "string" ? req.body.audio.slice(0,100) : "Original audio");
+  res.status(201).json({ reel: reelShapeLocal(db.prepare(`${reelSelect} WHERE r.id=?`).get(Number(result.lastInsertRowid)),req.user.id) });
+});
+app.get("/api/reels", (req,res) => {
+  const limit = Math.min(50,Math.max(1,Number(req.query.limit)||20)); const cursor = Number(req.query.cursor);
+  const rows = Number.isFinite(cursor)&&cursor>0 ? db.prepare(`${reelSelect} WHERE r.id<? ORDER BY r.id DESC LIMIT ?`).all(cursor,limit) : db.prepare(`${reelSelect} ORDER BY r.id DESC LIMIT ?`).all(limit);
+  res.json({ reels: rows.map((row)=>reelShapeLocal(row,req.user?.id)), nextCursor: rows.length===limit ? rows.at(-1).id : null });
+});
+app.patch("/api/reels/:id", requireUser,(req,res)=>{ const caption=typeof req.body?.caption==="string"?req.body.caption.trim().slice(0,2200):""; const result=db.prepare("UPDATE reels SET caption=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").run(caption,Number(req.params.id),req.user.id); if(!result.changes)return error(res,404,"That reel could not be found."); res.json({reel:reelShapeLocal(db.prepare(`${reelSelect} WHERE r.id=?`).get(Number(req.params.id)),req.user.id)}); });
+app.delete("/api/reels/:id", requireUser,(req,res)=>{const result=db.prepare("DELETE FROM reels WHERE id=? AND user_id=?").run(Number(req.params.id),req.user.id);if(!result.changes)return error(res,404,"That reel could not be found.");res.json({ok:true});});
+app.post("/api/reels/:id/like", requireUser,(req,res)=>{const id=Number(req.params.id);const reel=db.prepare("SELECT user_id FROM reels WHERE id=?").get(id);if(!reel)return error(res,404,"That reel could not be found.");const result=db.prepare("INSERT OR IGNORE INTO reel_likes(reel_id,user_id) VALUES(?,?)").run(id,req.user.id);if(result.changes)addNotification(reel.user_id,req.user.id,"reel_like",`reel-like:${req.user.id}:${id}`,null,id);res.json({liked:true,likes:db.prepare("SELECT count(*) count FROM reel_likes WHERE reel_id=?").get(id).count});});
+app.delete("/api/reels/:id/like", requireUser,(req,res)=>{const id=Number(req.params.id);db.prepare("DELETE FROM reel_likes WHERE reel_id=? AND user_id=?").run(id,req.user.id);db.prepare("DELETE FROM notifications WHERE recipient_id=(SELECT user_id FROM reels WHERE id=?) AND actor_id=? AND type='reel_like' AND reel_id=?").run(id,req.user.id,id);res.json({liked:false,likes:db.prepare("SELECT count(*) count FROM reel_likes WHERE reel_id=?").get(id).count});});
+app.post("/api/reels/:id/bookmark", requireUser,(req,res)=>{const id=Number(req.params.id);if(!db.prepare("SELECT 1 FROM reels WHERE id=?").get(id))return error(res,404,"That reel could not be found.");db.prepare("INSERT OR IGNORE INTO reel_bookmarks(reel_id,user_id) VALUES(?,?)").run(id,req.user.id);res.json({active:true});});
+app.delete("/api/reels/:id/bookmark", requireUser,(req,res)=>{db.prepare("DELETE FROM reel_bookmarks WHERE reel_id=? AND user_id=?").run(Number(req.params.id),req.user.id);res.json({active:false});});
+app.get("/api/reels/:id/comments",(req,res)=>{const id=Number(req.params.id);if(!db.prepare("SELECT 1 FROM reels WHERE id=?").get(id))return error(res,404,"That reel could not be found.");const rows=db.prepare("SELECT c.*,u.id author_id,u.name,u.username,u.avatar FROM reel_comments c JOIN users u ON u.id=c.user_id WHERE c.reel_id=? ORDER BY c.created_at,c.id").all(id);res.json({comments:rows.map(commentShape)});});
+app.post("/api/reels/:id/comments",requireUser,(req,res)=>{const id=Number(req.params.id);const text=typeof req.body?.text==="string"?req.body.text.trim():"";const reel=db.prepare("SELECT user_id FROM reels WHERE id=?").get(id);if(!reel)return error(res,404,"That reel could not be found.");if(!text||text.length>2000)return error(res,400,"Write a comment up to 2,000 characters.");const inserted=db.prepare("INSERT INTO reel_comments(reel_id,user_id,text) VALUES(?,?,?)").run(id,req.user.id,text);addNotification(reel.user_id,req.user.id,"reel_comment",`reel-comment:${inserted.lastInsertRowid}`,null,id);const row=db.prepare("SELECT c.*,u.id author_id,u.name,u.username,u.avatar FROM reel_comments c JOIN users u ON u.id=c.user_id WHERE c.id=?").get(Number(inserted.lastInsertRowid));res.status(201).json({comment:commentShape(row)});});
+
+const notificationLabels = { follow:"connected with you",like:"liked your post",comment:"commented on your post",reply:"replied to your comment",reel_like:"liked your reel",reel_comment:"commented on your reel" };
+app.get("/api/notifications",requireUser,(req,res)=>{const rows=db.prepare(`SELECT n.*,u.name actor_name,u.username actor_username,u.avatar actor_avatar,p.image post_image,r.thumbnail_url reel_image FROM notifications n LEFT JOIN users u ON u.id=n.actor_id LEFT JOIN posts p ON p.id=n.post_id LEFT JOIN reels r ON r.id=n.reel_id WHERE n.recipient_id=? ORDER BY n.created_at DESC,n.id DESC LIMIT 100`).all(req.user.id);res.json({notifications:rows.map((row)=>({id:Number(row.id),user:row.actor_name??"Former member",username:row.actor_username,avatar:row.actor_avatar??"/avatar-blank.svg",text:notificationLabels[row.type],time:messageTime(row.created_at),image:row.post_image??row.reel_image??undefined,follow:row.type==="follow",read:Boolean(row.read_at),type:row.type,postId:row.post_id?Number(row.post_id):undefined,reelId:row.reel_id?Number(row.reel_id):undefined}))});});
+app.get("/api/notifications/unread-count",requireUser,(req,res)=>res.json({count:db.prepare("SELECT count(*) count FROM notifications WHERE recipient_id=? AND read_at IS NULL").get(req.user.id).count}));
+app.patch("/api/notifications/read-all",requireUser,(req,res)=>res.json({updated:db.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE recipient_id=? AND read_at IS NULL").run(req.user.id).changes}));
+app.patch("/api/notifications/:id/read",requireUser,(req,res)=>{const result=db.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND recipient_id=?").run(Number(req.params.id),req.user.id);if(!result.changes)return error(res,404,"That notification could not be found.");res.json({ok:true});});
+app.delete("/api/notifications/:id",requireUser,(req,res)=>{const result=db.prepare("DELETE FROM notifications WHERE id=? AND recipient_id=?").run(Number(req.params.id),req.user.id);if(!result.changes)return error(res,404,"That notification could not be found.");res.json({ok:true});});
 
 app.use((err, _req, res, _next) => {
   console.error(JSON.stringify({ event: "request_failed", code: err?.code ?? err?.type ?? "ERROR" }));

@@ -227,6 +227,8 @@ export function ReelsView({
   const [caption, setCaption] = useState("");
   const [commentsFor, setCommentsFor] = useState<Reel | null>(null);
   const [comments, setComments] = useState<BackendComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentSending, setCommentSending] = useState(false);
   const [commentText, setCommentText] = useState("");
   const [commentError, setCommentError] = useState("");
   const visibleReels = useMemo(() => orderedReels.slice(0, visibleCount), [orderedReels, visibleCount]);
@@ -258,20 +260,26 @@ export function ReelsView({
 
   const openComments = async (reel: Reel) => {
     setCommentsFor(reel);
+    setCommentText("");
+    setComments([]);
+    setCommentsLoading(true);
     setCommentError("");
     try { setComments(await loadBackendReelComments(reel.id)); }
     catch (cause) { setCommentError(cause instanceof Error ? cause.message : "Comments could not be loaded."); }
+    finally { setCommentsLoading(false); }
   };
   const sendComment = async (event: FormEvent) => {
     event.preventDefault();
     const content = commentText.trim();
     if (!commentsFor || !content) return;
+    setCommentSending(true);
     try {
       const created = await createBackendReelComment(commentsFor.id, content);
       setComments((current) => [...current, created]);
       onCommentCreated(commentsFor.id);
       setCommentText(""); setCommentError("");
     } catch (cause) { setCommentError(cause instanceof Error ? cause.message : "Comment could not be sent."); }
+    finally { setCommentSending(false); }
   };
 
   const moveByReel = useCallback(async (direction: -1 | 1) => {
@@ -388,8 +396,8 @@ export function ReelsView({
           <MotionReveal className="w-full max-w-md rounded-md bg-white p-5 dark:bg-[#111113]" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
             <header className="flex items-center justify-between"><h2 className="text-lg font-semibold">Reel comments</h2><button onClick={() => setCommentsFor(null)} aria-label="Close comments"><X/></button></header>
             {commentError ? <p className="mt-3 text-sm text-red-600" role="alert">{commentError}</p> : null}
-            <div className="mt-4 max-h-72 overflow-y-auto">{comments.map((comment) => <article key={comment.id} className="border-b border-black/10 py-3 text-sm dark:border-white/10"><b>{comment.author.username}</b><p className="mt-1">{comment.text}</p><small className="text-neutral-500">{comment.time}</small></article>)}{!comments.length && !commentError ? <p className="py-8 text-center text-sm text-neutral-500">No comments yet.</p> : null}</div>
-            <form className="mt-4 flex gap-2" onSubmit={sendComment}><input className="min-w-0 flex-1 rounded-sm border border-black/10 bg-transparent px-3 py-2 text-sm dark:border-white/10" value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add a comment" maxLength={2000}/><button className="rounded-sm bg-[#ed111c] px-4 text-xs font-semibold text-white disabled:opacity-40" disabled={!commentText.trim()}>Send</button></form>
+            <div className="mt-4 max-h-72 overflow-y-auto">{commentsLoading ? <p className="py-8 text-center text-sm text-neutral-500" role="status">Loading comments…</p> : comments.map((comment) => <article key={comment.id} className="border-b border-black/10 py-3 text-sm dark:border-white/10"><b>{comment.author.username}</b><p className="mt-1">{comment.text}</p><small className="text-neutral-500">{comment.time}</small></article>)}{!commentsLoading && !comments.length && !commentError ? <p className="py-8 text-center text-sm text-neutral-500">No comments yet.</p> : null}</div>
+            <form className="mt-4 flex gap-2" onSubmit={sendComment}><input className="min-w-0 flex-1 rounded-sm border border-black/10 bg-transparent px-3 py-2 text-sm dark:border-white/10" value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="Add a comment" maxLength={2000}/><button className="rounded-sm bg-[#ed111c] px-4 text-xs font-semibold text-white disabled:opacity-40" disabled={!commentText.trim() || commentSending}>{commentSending ? "Sending…" : "Send"}</button></form>
           </MotionReveal>
         </MotionBackdrop>
       ) : null}

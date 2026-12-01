@@ -21,13 +21,28 @@ npm install
 npm run dev
 ```
 
-Vite proxies `/api` requests to `http://127.0.0.1:3001`. The API creates `api/data/titalks.sqlite` automatically. For demo email/password sign-in use `john.doe@thapar.edu` / `demo123`.
+Vite proxies `/api` requests to `http://127.0.0.1:3001`. The API creates `api/data/titalks.sqlite` automatically. For the original demo account use `john.doe@thapar.edu` / `demo123`.
+
+### Seed local development data
+
+Start the API once so it initializes the local schema. In another terminal, run:
+
+```powershell
+$env:NODE_ENV = "development"
+npm run db:seed
+```
+
+This idempotently adds campus accounts, posts and comments, connections, stories, reels, notifications, and direct/group conversations to the local SQLite database. Seeded accounts use the password `DevPassword123!`; for example, `aaravmehta@thapar.edu` and `meherkaur@thapar.edu`. The seed command refuses to run when `NODE_ENV` is production or when `DATABASE_URL` is set. PostgreSQL development databases use the separate `npm run db:seed:postgres` command with `NODE_ENV=development`.
+
+With the API running and data seeded, run the local persistence/authorization smoke suite using `npm run test:local` from `api`.
 
 ## Enable Google OAuth registration
 
-Google OAuth is offered from the **Create an account** screen only. In Google Cloud Console, create a Web application OAuth client, add `http://localhost:5173` as an authorized JavaScript origin, and add `http://localhost:3001/api/auth/google/callback` as an authorized redirect URI. Put the client ID and secret in `api/.env` using the keys in `.env.example`, then restart the API.
+Google OAuth is the only account-creation path. In Google Cloud Console, create a Web application OAuth client, add `http://localhost:5173` as an authorized JavaScript origin, and add `http://localhost:3001/api/auth/google/callback` as an authorized redirect URI. Put the client ID and secret in `api/.env` using the keys in `.env.example`, then restart the API.
 
-Google registration accepts only verified `@thapar.edu` accounts. After Google verifies the email, the user chooses a username, password, branch, and year. The account starts with a blank avatar. Password login remains available after registration. Manual institutional-email registration remains available too.
+Google registration accepts only verified `@thapar.edu` accounts. After Google verifies the email, the user chooses a username, password, branch, and year. The account starts with a blank avatar. Password login remains available after registration. The API rejects direct password-only registration.
+
+Password recovery creates short-lived, single-use reset tokens. In local development the API returns a reset URL for an existing account so the flow can be tested without an email provider. Production password recovery stays unavailable until a transactional email provider is configured; the API returns an explicit configuration error instead of claiming an email was sent.
 
 ## Commands
 
@@ -41,6 +56,6 @@ npm run test:all
 
 Run the API with `npm run dev` or `npm start` inside `api`.
 
-## Backend boundaries
+## Local backend behavior
 
-The API supports account registration, password sign-in, server sessions, profile edits, persistent posts (create, edit, delete, and feed listing), registered-user discovery, persisted connections, and persisted direct/group conversations. Inbox lists and profiles refresh every four seconds; the open conversation refreshes every 1.5 seconds, so updates appear for other signed-in members without reloading. Stories, reels, likes, saves, and comments remain client-side demo features. Uploaded profile, post, and message images are stored as data URLs in SQLite, which is suitable for a local prototype rather than production media volume.
+The SQLite development API and PostgreSQL production API both persist posts, likes, bookmarks, archive entries, comments and replies, story views/highlights, reels and reel comments, notifications, follows, and direct/group conversations. Activity entries refresh while open and retain read state across reloads. Inbox lists and profiles refresh every four seconds; the open conversation refreshes every 1.5 seconds. Local media uploads are stored as data URLs in SQLite. Production media uses Cloudinary.

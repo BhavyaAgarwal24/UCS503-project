@@ -22,12 +22,12 @@ try {
   const applied = [];
   const first = await runMigrations(client, migrationDirectory, (name) => applied.push(name));
   const second = await runMigrations(client, migrationDirectory, (name) => applied.push(name));
-  assert.equal(first.applied, 1, "initial migration runs once");
-  assert.equal(second.applied, 1, "rerunning migrations is idempotent");
-  assert.equal(applied.length, 1, "no migration repeats");
+  assert.equal(first.applied, 2, "schema migrations run once");
+  assert.equal(second.applied, 2, "rerunning migrations leaves the applied migration count unchanged");
+  assert.equal(applied.length, 2, "no migration repeats");
   const tables = await database.query("SELECT tablename FROM pg_tables WHERE schemaname='public'");
   assert.deepEqual(tables.rows.map((row) => row.tablename).sort(), [
-    "users", "sessions", "google_registrations", "connections", "posts", "post_likes", "bookmarks", "archived_posts",
+    "users", "sessions", "password_reset_tokens", "google_registrations", "connections", "posts", "post_likes", "bookmarks", "archived_posts",
     "comments", "stories", "story_views", "story_highlights", "reels", "reel_likes", "reel_bookmarks", "reel_comments",
     "notifications", "conversations", "conversation_members", "messages", "user_settings", "media_migration_status", "schema_migrations",
   ].sort());

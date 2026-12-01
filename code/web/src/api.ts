@@ -5,7 +5,6 @@ export const apiUrl = (path: string) => `${API_BASE}${path.startsWith("/") ? pat
 
 export type AuthCredentials =
   | { mode: "login"; email: string; password: string }
-  | { mode: "register"; password: string }
   | { mode: "google-register"; password: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -159,10 +158,10 @@ export async function authenticate(
   profile: UserProfile,
   credentials: AuthCredentials,
 ): Promise<UserProfile> {
-  const route = credentials.mode === "google-register" ? "/auth/google/complete" : `/auth/${credentials.mode}`;
+  const route = credentials.mode === "google-register" ? "/auth/google/complete" : "/auth/login";
   const body = credentials.mode === "login"
     ? { email: credentials.email, password: credentials.password }
-    : { ...profile, ...(credentials.mode === "register" || credentials.mode === "google-register" ? { password: credentials.password } : {}) };
+    : { ...profile, password: credentials.password };
   const result = await request<{ user: UserProfile }>(route, {
     method: "POST",
     body: JSON.stringify(body),
@@ -172,6 +171,14 @@ export async function authenticate(
 
 export async function loadGoogleRegistration(): Promise<{ name: string; email: string }> {
   return request<{ name: string; email: string }>("/auth/google/registration");
+}
+
+export async function requestPasswordReset(email: string): Promise<{ ok: true; resetUrl?: string }> {
+  return request("/auth/password-reset/request", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export async function completePasswordReset(token: string, password: string): Promise<void> {
+  await request<{ ok: true }>("/auth/password-reset/complete", { method: "POST", body: JSON.stringify({ token, password }) });
 }
 
 export async function loadBackendProfile(username: string): Promise<UserProfile> {

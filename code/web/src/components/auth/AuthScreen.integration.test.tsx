@@ -1,8 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadGoogleRegistration } from "../../api";
 import { AuthScreen } from "./AuthScreen";
+
+vi.mock("../../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api")>();
+  return { ...actual, loadGoogleRegistration: vi.fn() };
+});
 
 function renderAuth(onAuthenticated = vi.fn()) {
   render(
@@ -16,6 +22,11 @@ function renderAuth(onAuthenticated = vi.fn()) {
   );
   return onAuthenticated;
 }
+
+afterEach(() => {
+  window.history.replaceState({}, "", "/");
+  vi.mocked(loadGoogleRegistration).mockReset();
+});
 
 describe("AuthScreen integration", () => {
   it("blocks sign-in with a personal email address", async () => {
@@ -58,15 +69,27 @@ describe("AuthScreen integration", () => {
     expect(onAuthenticated.mock.calls[0][0].email).toBe("student@thapar.edu");
   });
 
-  it("completes registration and profile onboarding", async () => {
+  it("requires Google verification before creating an account", async () => {
     const user = userEvent.setup();
     const onAuthenticated = renderAuth();
 
     await user.click(screen.getByRole("button", { name: "Create an account" }));
-    await user.type(screen.getByPlaceholderText("Full name"), "Ananya Yadav");
-    await user.type(screen.getByPlaceholderText("name@thapar.edu"), "ananya@thapar.edu");
+    expect(screen.queryByPlaceholderText("Full name")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("name@thapar.edu")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Verify and continue/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continue with Google/ })).toBeInTheDocument();
+    expect(onAuthenticated).not.toHaveBeenCalled();
+  });
+
+  it("completes verified Google registration and profile onboarding", async () => {
+    const user = userEvent.setup();
+    const onAuthenticated = vi.fn();
+    vi.mocked(loadGoogleRegistration).mockResolvedValueOnce({ name: "Ananya Yadav", email: "ananya@thapar.edu" });
+    window.history.replaceState({}, "", "/?google_registration=complete");
+    renderAuth(onAuthenticated);
+    await screen.findByText("Google verified: ananya@thapar.edu");
     await user.type(screen.getByPlaceholderText("Create password"), "secure123");
-    await user.click(screen.getByRole("button", { name: /Verify and continue/ }));
+    await user.click(screen.getByRole("button", { name: /Set password and continue/ }));
     await user.clear(screen.getByPlaceholderText("username"));
     await user.type(screen.getByPlaceholderText("username"), "ananyayadav");
     await user.selectOptions(screen.getByLabelText("Year"), "Third year");
@@ -80,6 +103,8 @@ describe("AuthScreen integration", () => {
       year: "Third year",
       avatar: "/avatar-blank.svg",
     });
+    expect(onAuthenticated.mock.calls[0][1]).toMatchObject({ mode: "google-register", password: "secure123" });
+    window.history.replaceState({}, "", "/");
   });
 
   it("offers Google OAuth in registration and keeps it off sign-in", async () => {

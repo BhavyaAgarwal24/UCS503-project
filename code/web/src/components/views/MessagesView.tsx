@@ -5,11 +5,9 @@ import {
   Image as ImageIcon,
   Info,
   MessageCircle,
-  Phone,
   Search,
   Send,
   Smile,
-  Video,
   X,
 } from "lucide-react";
 import type { Conversation, UserProfile } from "../../types/social";
@@ -308,12 +306,6 @@ export function MessagesView({
                   {selected.group ? "Group chat" : "Active now"}
                 </span>
               </div>
-              <button onClick={() => onPreview("Audio call")}>
-                <Phone size={21} />
-              </button>
-              <button onClick={() => onPreview("Video call")}>
-                <Video size={22} />
-              </button>
               <button onClick={() => onPreview("Conversation info")}>
                 <Info size={22} />
               </button>

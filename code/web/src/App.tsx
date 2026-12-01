@@ -647,7 +647,7 @@ function App() {
               <MessagesView username={user.username} onPreview={flash} />
             }
           />
-          <Route path="/activity" element={<NotificationsView onFollow={toggleFollow} />} />
+          <Route path="/activity" element={<NotificationsView onFollow={toggleFollow} following={following} />} />
           <Route
             path="/profile"
             element={
@@ -657,7 +657,7 @@ function App() {
                 savedIds={saved}
                 highlights={highlights}
                 onSettings={() => navigate("/settings")}
-                onPreview={() => navigate("/archive")}
+                onOpenPost={(postId) => navigate(`/update/${postId}`)}
                 onFollowers={() => setSocialList("Followers")}
                 onFollowing={() => setSocialList("Following")}
                 onManageStories={() => setStoryManagerOpen(true)}
@@ -716,7 +716,6 @@ function App() {
                 }
                 onUpdate={updateUser}
                 onLogout={logout}
-                onPasswordReset={() => navigate("/reset-password")}
                 onDeleteAccount={logout}
               />
             }

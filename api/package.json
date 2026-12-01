@@ -9,9 +9,11 @@
     "db:migrate": "node --env-file-if-exists=.env src/migrate.js",
     "db:status": "node --env-file-if-exists=.env src/db-status.js",
     "db:import-sqlite": "node --env-file-if-exists=.env src/import-sqlite.js",
-    "db:seed": "node --env-file-if-exists=.env src/seed.js",
+    "db:seed": "node --env-file-if-exists=.env src/seed-local.js",
+    "db:seed:postgres": "node --env-file-if-exists=.env src/seed.js",
     "media:migrate": "node --env-file-if-exists=.env src/migrate-media.js",
-    "test": "node test/postgres-schema.test.js"
+    "test": "node test/postgres-schema.test.js",
+    "test:local": "node test/local-social-smoke.mjs"
   },
   "description": "TiTalks API with SQLite local development and PostgreSQL production persistence",
   "dependencies": {
