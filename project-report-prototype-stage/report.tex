@@ -1,0 +1,355 @@
+\documentclass{scrreprt}
+\usepackage{listings}
+\usepackage{underscore}
+\usepackage{graphicx}
+\usepackage[bookmarks=true]{hyperref}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{adjustbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\hypersetup{
+    bookmarks=false,
+    pdftitle={Software Requirement Specification},
+    pdfauthor={TiTalks project team},
+    pdfsubject={TiTalks Software Requirements Specification},
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    filecolor=black,
+    urlcolor=black,
+    linktoc=page
+}%
+\def\myversion{1.0 }
+\date{}
+
+\tikzset{
+  >={Stealth[length=2.2mm]},
+  ent/.style={draw=black,fill=gray!12,rectangle,minimum height=1.0cm,align=center,font=\small,inner sep=4pt},
+  comp/.style={draw=black,fill=gray!6,rounded corners=3pt,minimum height=1.3cm,align=center,font=\small,inner sep=5pt},
+  ext/.style={draw=black,fill=white,rounded corners=3pt,minimum height=1.0cm,text width=3.0cm,align=center,font=\small,inner sep=4pt},
+  proc/.style={draw=black,fill=gray!6,rounded corners=5pt,minimum height=1.15cm,text width=4.0cm,align=center,font=\footnotesize,inner sep=3pt},
+  store/.style={draw=black,fill=gray!16,minimum height=1.15cm,text width=6.6cm,align=center,font=\footnotesize,inner sep=3pt},
+  act/.style={draw=black,fill=white,rounded corners=3pt,minimum height=0.9cm,text width=4.3cm,align=center,font=\small,inner sep=4pt},
+  dec/.style={diamond,draw=black,fill=gray!10,aspect=2.2,align=center,font=\footnotesize,inner sep=0pt,text width=2.4cm},
+  startn/.style={circle,fill=black,inner sep=2.6pt},
+  endn/.style={circle,draw=black,fill=white,inner sep=2.2pt,double,double distance=0.6pt},
+  flow/.style={->,thick,black},
+  lab/.style={font=\footnotesize,fill=white,inner sep=1.5pt,align=center},
+  note/.style={draw=black,dashed,fill=white,align=left,font=\footnotesize,inner sep=5pt}
+}
+
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\I}{Impl.}
+\newcommand{\Pa}{Partial}
+\newcommand{\N}{None}
+
+\begin{document}
+
+%================ TITLE =================
+\begin{flushright}
+    \rule{16cm}{5pt}\vskip1cm
+    \begin{bfseries}
+        \Huge{SOFTWARE REQUIREMENTS\\ SPECIFICATION}\\
+        \vspace{0.9cm}
+        for\\
+        \vspace{0.9cm}
+        TiTalks --- CAMPUS SOCIAL NETWORK\\
+        \vspace{0.9cm}
+        \LARGE{Version \myversion}\\
+        \vspace{0.9cm}
+        Prepared by : 1. Bhavya Agarwal (1024030304)\\
+        2. Pratham Ranka (1024030301)\\
+        3. Hitesh Arora (1024030298)\\
+        4. Ananya Yadav (1024030299)\\
+        \vspace{0.9cm}
+        Submitted to : Anushka Ma'am \\
+        \vspace{0.9cm}
+        \today\\
+    \end{bfseries}
+\end{flushright}
+
+\tableofcontents
+
+\chapter{Introduction}
+\section{Purpose}
+TiTalks (``Thapar Talks'') is a web application that gives students of TIET a single, institution-verified place to publish posts, stories and reels, follow peers, comment, message and receive notifications. Access requires a verified \code{@thapar.edu} Google account. This SRS was derived from the source code; where project documents disagree with the code (they still describe a SQLite-only, mock-data client), \textbf{the code is followed}. Each requirement carries a status: \textbf{Impl.} (verified in code), \textbf{Partial} (incomplete or one-sided), \textbf{None} (described but absent).
+
+\section{Intended Audience and Reading Suggestions}
+This SRS is for the course evaluator, developers, testers and maintainers. Chapters 1--2 give context and design; Chapter 3 lists requirements with implementation status; Chapter 4 covers non-functional needs; Chapter 5 lists open issues.
+
+\section{Project Scope}
+\textbf{In scope:} Google-restricted sign-up, login, sessions, password reset (development only); profiles, follow graph, people search; posts with likes, saves, archive and threaded comments; 24-hour stories with viewers and highlights; reels; notifications; direct and group messaging; Pulse events, campus map, Patiala weather, light/dark theme.
+
+\textbf{Out of scope (verified absent):} admin/moderation, reporting, blocking; enforcement of the \emph{Private account} and \emph{Push notification} switches; real account deletion (it only logs out); password-reset e-mail delivery (production returns 503); real-time push (the client polls); dynamic events (Pulse uses static data).
+
+\section{Entire Work-flow}
+Figure~\ref{fig:workflow} shows how the React single-page application, the Express API, PostgreSQL and the external services interact.
+
+\begin{figure}[htbp]
+\centering
+\adjustbox{max width=\linewidth,max height=0.6\textheight,center}{%
+\begin{tikzpicture}
+  \node[ent,minimum width=3.8cm] (vis) at (-2.6,9.0) {Visitor\\(not signed in)};
+  \node[ent,minimum width=3.8cm] (mem) at (2.6,9.0) {Member\\(verified student)};
+  \node[comp,text width=7.4cm] (spa) at (0,6.4) {\textbf{React single-page app}\\TypeScript, Tailwind, React Router};
+  \node[comp,text width=7.4cm] (api) at (0,3.6) {\textbf{Express REST API}\\security, sessions, validation, media};
+  \node[comp,fill=gray!16,text width=7.4cm] (db) at (0,0.8) {\textbf{PostgreSQL}\\users, posts, stories, reels, messages};
+  \node[ext] (meteo) at (6.6,6.4) {Open-Meteo\\weather};
+  \node[ext] (goo) at (6.6,3.6) {Google\\OAuth 2.0};
+  \node[ext] (cld) at (6.6,2.1) {Cloudinary\\media};
+  \node[ext] (ops) at (-6.6,3.6) {Operator\\migrate, health};
+  \draw[flow] (vis.south) -- (vis.south |- spa.north);
+  \draw[flow] (mem.south) -- (mem.south |- spa.north);
+  \draw[flow,<->] (spa.south) -- (api.north) node[midway,lab] {HTTPS + JSON};
+  \draw[flow,<->] (api.south) -- (db.north) node[midway,lab] {SQL};
+  \draw[flow] (spa.east) -- (meteo.west);
+  \draw[flow,<->] (api.east) -- (goo.west);
+  \draw[flow] ([xshift=3.3cm]api.south) |- (cld.west);
+  \draw[flow] (ops.east) -- (api.west);
+\end{tikzpicture}}
+\caption{System workflow and component interaction}
+\label{fig:workflow}
+\end{figure}
+
+\textbf{Workflow.} (1) The visitor opens the app and \code{GET /api/auth/session} is called. (2) Without a session the visitor logs in, signs up with Google or resets the password. (3) The API sets an HttpOnly 7-day session cookie. (4) The member loads feed, stories, reels and people, refreshed by polling every 4--6 s. (5) Every POST, PATCH and DELETE passes the Origin check, session check and validation. (6) Media is uploaded to Cloudinary and only the URL is stored in PostgreSQL. (7) Likes, comments and follows create notifications for the recipient. (8) Open conversations poll for messages every 1.5 s.
+
+
+
+
+\chapter{Overall Description}
+\section{Product Perspective and Operating Environment}
+TiTalks is a three-tier system: a static React SPA (\code{code/web}), a Node.js Express 5 API (\code{api}) and a PostgreSQL schema applied by ordered SQL migrations. If \code{DATABASE\_URL} is set the API runs the PostgreSQL implementation (\code{server.pg.js}); otherwise a SQLite development implementation runs, and production start-up fails. External interfaces: Google OAuth 2.0 (authorization-code flow), Cloudinary (media upload/destroy) and Open-Meteo (called from the browser).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}p{\dimexpr 0.1519\linewidth-2\tabcolsep\relax}p{\dimexpr 0.8481\linewidth-2\tabcolsep\relax}@{}}
+\toprule
+\textbf{Element} & \textbf{Specification}\\
+\midrule
+Client & Evergreen browser (JavaScript, \code{fetch}, \code{localStorage}); responsive with mobile bottom navigation; Vite 6, TypeScript 5.7, React 18.3, Tailwind 4.3; static host with catch-all rewrite (\code{vercel.json}).\\
+API & Node.js 24 (\code{node:24-alpine}, non-root, port 3001); express 5.3, helmet, express-rate-limit, zod 4, pg 8, cloudinary 2.\\
+Database & PostgreSQL via \code{DATABASE\_URL} (pool 10, optional TLS); SQLite fallback for local development only.\\
+Deployment & \code{railway.json}: Docker build, pre-deploy \code{npm run db:migrate}, health check \code{/health}, restart on failure (max 5). CI (GitHub Actions) builds and tests the web client only.\\
+\bottomrule
+\end{tabular}
+\caption{Operating environment}
+\end{table}
+
+
+\section{Design: Data Model}
+The migrations define 23 tables (plus \code{schema\_migrations}): \textbf{identity} (users, sessions, google\_registrations, password\_reset\_tokens, user\_settings); \textbf{graph} (connections); \textbf{posts} (posts, post\_likes, bookmarks, archived\_posts, comments with \code{parent\_id}); \textbf{stories} (stories with 24 h expiry, story\_views, story\_highlights); \textbf{reels} (reels, reel\_likes, reel\_bookmarks, reel\_comments); \textbf{notifications} (types follow, like, comment, reply, reel\_like, reel\_comment; unique dedupe key); \textbf{messaging} (conversations, conversation\_members, messages). Foreign keys to \code{users} cascade on delete, except \code{notifications.actor\_id} (set to NULL).
+
+\section{User Classes and Characteristics}
+No administrator role exists. Figure~\ref{fig:users} shows the actors; Table~\ref{tab:users} lists their privileges.
+
+\begin{figure}[htbp]
+\centering
+\adjustbox{max width=\linewidth,max height=0.6\textheight,center}{%
+\begin{tikzpicture}
+  \node[ent,minimum width=3.8cm,fill=gray!20] (visitor) at (0,6.2) {\textbf{Visitor}\\unauthenticated};
+  \node[ent,minimum width=3.8cm,fill=gray!8] (member) at (0,3.2) {\textbf{Member}\\verified TIET student};
+  \draw[flow] ([xshift=-0.6cm]visitor.south) -- ([xshift=-0.6cm]member.north) node[midway,lab,left] {login, sign-up};
+  \draw[flow,dashed] ([xshift=0.6cm]member.north) -- ([xshift=0.6cm]visitor.south) node[midway,lab,right] {logout, expiry};
+  \node[ent,minimum width=3.4cm] (own) at (-6.0,0) {\textbf{Content Owner}\\author of post, reel,\\story or comment};
+  \node[ent,minimum width=3.4cm] (sto) at (-2.0,0) {\textbf{Story Owner}\\sees viewers,\\manages highlights};
+  \node[ent,minimum width=3.4cm] (par) at (2.0,0) {\textbf{Participant}\\member of a 1:1 or\\group conversation};
+  \node[ent,minimum width=3.4cm] (rec) at (6.0,0) {\textbf{Recipient}\\owner of content\\others act on};
+  \coordinate (bus) at (0,1.7);
+  \draw[thick] (member.south) -- (bus);
+  \draw[thick] (-6.0,1.7) -- (6.0,1.7);
+  \foreach \n in {own,sto,par,rec} \draw[flow] (\n.north |- bus) -- (\n.north);
+  \node[lab] at (0,1.7) {is-a Member};
+  \node[ext,text width=2.8cm] (goo) at (-6.2,6.2) {Google OAuth 2.0\\identity provider};
+  \node[ext,text width=2.8cm] (met) at (6.2,6.2) {Open-Meteo\\weather source};
+  \node[ext,text width=2.8cm] (cld) at (6.2,3.2) {Cloudinary\\media store};
+  \node[ext,text width=2.8cm] (ops) at (-6.2,3.2) {Operator\\deploy, migrate};
+  \draw[flow,dashed] (goo.east) -- (visitor.west) node[midway,lab,above=1pt] {e-mail};
+  \draw[flow,dashed] (met.west) -- (visitor.east) node[midway,lab,above=1pt] {weather};
+  \draw[flow,dashed] (cld.west) -- (member.east) node[midway,lab,above=1pt] {URLs};
+  \draw[flow,dashed] (ops.east) -- (member.west);
+\end{tikzpicture}}
+\caption{Types of users and external actors (Visitor $<$ Member $<$ specialised roles; all roles use one account)}
+\label{fig:users}
+\end{figure}
+
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{@{}p{\dimexpr 0.1500\linewidth-2\tabcolsep\relax}p{\dimexpr 0.4375\linewidth-2\tabcolsep\relax}p{\dimexpr 0.4125\linewidth-2\tabcolsep\relax}@{}}
+\toprule
+\textbf{Class} & \textbf{Privileges} & \textbf{Restrictions}\\
+\midrule
+Visitor & Log in; Google sign-up; password reset; read public profile, feed, reels, comments, likes list, weather. & Cannot create, like, follow, comment, message or search people (HTTP 401). Only \code{@thapar.edu}.\\
+Member & All visitor rights; create posts/stories/reels; comment, like, save, follow, message; edit own profile; notifications. & Cannot alter others' content; cannot read others' notifications, saved/archived items or conversations.\\
+Content / Story Owner & Edit, delete, archive own items; owner sees story viewers; highlights. & Ownership checked in SQL (404; archive and viewers 403).\\
+Participant & Read last 200 messages; send text/image. & Non-members receive 404.\\
+\bottomrule
+\end{tabular}
+\caption{User classes, privileges and restrictions}
+\label{tab:users}
+\end{table}
+
+
+\section{Product Functions}
+Figure~\ref{fig:dfd1} gives the Level 1 data flow diagram.
+
+\begin{figure}[htbp]
+\centering
+\adjustbox{max width=\linewidth,max height=0.6\textheight,center}{%
+\begin{tikzpicture}
+  \node[ent,minimum width=2.3cm,minimum height=2.6cm] (user) at (-6.9,2.4) {User\\(Visitor or Member)};
+  \node[ext,text width=3.3cm] (goo) at (-1.9,9.4) {Google OAuth};
+  \node[proc,text width=3.3cm] (p1) at (-1.9,7.5) {\textbf{P1} Authentication and session};
+  \node[store,text width=4.5cm] (d1) at (3.9,7.5) {\textbf{D1} users, sessions, google\_registrations, password\_reset\_tokens};
+  \draw[flow,<->] (p1.east) -- (d1.west);
+  \draw[flow] (-4.7,7.5) -- (p1.west);
+  \node[proc,text width=3.3cm] (p2) at (-1.9,6.0) {\textbf{P2} Profiles and connections};
+  \node[store,text width=4.5cm] (d2) at (3.9,6.0) {\textbf{D2} connections};
+  \draw[flow,<->] (p2.east) -- (d2.west);
+  \draw[flow] (-4.7,6.0) -- (p2.west);
+  \node[proc,text width=3.3cm] (p3) at (-1.9,4.5) {\textbf{P3} Posts, likes, saves, comments};
+  \node[store,text width=4.5cm] (d3) at (3.9,4.5) {\textbf{D3} posts, post\_likes, bookmarks, archived\_posts, comments};
+  \draw[flow,<->] (p3.east) -- (d3.west);
+  \draw[flow] (-4.7,4.5) -- (p3.west);
+  \node[proc,text width=3.3cm] (p4) at (-1.9,3.0) {\textbf{P4} Stories and highlights};
+  \node[store,text width=4.5cm] (d4) at (3.9,3.0) {\textbf{D4} stories, story\_views, story\_highlights};
+  \draw[flow,<->] (p4.east) -- (d4.west);
+  \draw[flow] (-4.7,3.0) -- (p4.west);
+  \node[proc,text width=3.3cm] (p5) at (-1.9,1.5) {\textbf{P5} Reels};
+  \node[store,text width=4.5cm] (d5) at (3.9,1.5) {\textbf{D5} reels, reel\_likes, reel\_bookmarks, reel\_comments};
+  \draw[flow,<->] (p5.east) -- (d5.west);
+  \draw[flow] (-4.7,1.5) -- (p5.west);
+  \node[proc,text width=3.3cm] (p6) at (-1.9,0.0) {\textbf{P6} Notifications\\{\scriptsize fed by notify() from P2, P3, P5}};
+  \node[store,text width=4.5cm] (d6) at (3.9,0.0) {\textbf{D6} notifications};
+  \draw[flow,<->] (p6.east) -- (d6.west);
+  \draw[flow] (-4.7,0.0) -- (p6.west);
+  \node[proc,text width=3.3cm] (p7) at (-1.9,-1.5) {\textbf{P7} Conversations and messages};
+  \node[store,text width=4.5cm] (d7) at (3.9,-1.5) {\textbf{D7} conversations, conversation\_members, messages};
+  \draw[flow,<->] (p7.east) -- (d7.west);
+  \draw[flow] (-4.7,-1.5) -- (p7.west);
+  \node[proc,text width=3.3cm] (p8) at (-1.9,-3.0) {\textbf{P8} Media handling\\{\scriptsize called by P2--P5, P7}};
+  \node[ext,text width=4.5cm] (cld) at (3.9,-3.0) {Cloudinary (image and video storage)};
+  \draw[flow,<->] (p8.east) -- (cld.west);
+  \draw[flow] (-4.7,-3.0) -- (p8.west);
+  \draw[thick] (-4.7,7.5) -- (-4.7,-3.0);
+  \draw[flow] (user.east) -- (-4.7,2.4);
+  \draw[flow,<->] (goo.south) -- (p1.north) node[midway,lab,right] {code, e-mail};
+\end{tikzpicture}}
+\caption{Level 1 data flow diagram: processes P1--P8 and data stores D1--D7}
+\label{fig:dfd1}
+\end{figure}
+
+
+
+
+
+
+
+\chapter{System Features}
+\section{Description and Priority}
+\section{Functional Requirements}
+Priority: authentication, profiles, connections, posts and media are \textbf{High}; stories, reels, notifications, messaging and operations \textbf{Medium}; campus information and settings \textbf{Low}.
+
+\section{Authentication and Profiles}
+\begin{longtable}{@{}p{\dimexpr 0.1032\linewidth-2\tabcolsep\relax}p{\dimexpr 0.8129\linewidth-2\tabcolsep\relax}p{\dimexpr 0.0839\linewidth-2\tabcolsep\relax}@{}}
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Status}\\
+\midrule\endhead
+AUTH-1 & Start Google OAuth 2.0 sign-up (scope \code{openid email profile}, \code{hd=thapar.edu}, random 256-bit \code{state} in a 10-minute HttpOnly cookie). & \I\\
+AUTH-2 & On callback, compare \code{state} in constant time, exchange the code, and accept only a verified \code{@thapar.edu} e-mail; otherwise redirect with an error. & \I\\
+AUTH-3 & Registration is completed with a username (3--30 of \code{a-z 0-9 . \_}) and a password ($\geq$8) within 10 minutes; user, settings and session are created in one transaction (HTTP 409 on duplicates). & \I\\
+AUTH-4 & Branch and year are collected by the form but not stored by the PostgreSQL handler (schema defaults remain). & \Pa\\
+AUTH-5 & \code{POST /api/auth/register} always returns 403. & \I\\
+AUTH-6 & Login compares a scrypt digest in constant time; sessions last 7 days (32 random bytes, SHA-256 digest stored) in cookie \code{titalks\_session} (HttpOnly; Secure and SameSite=None in production). Logout deletes the session. & \I\\
+AUTH-7 & Password reset (15-minute token) always answers \code{\{ok:true\}}; completion revokes all sessions. No e-mail is sent: development returns \code{resetUrl}, production returns 503. & \Pa\\
+AUTH-8 & ``Delete account'' in Settings only ends the session; no server deletion exists. & \Pa\\
+PRO-1 & Public profile by username (no e-mail, with follower/following counts); members edit name (2--80), username, bio ($\leq$150) and avatar; members search people (max 100). & \I\\
+CON-1 & Follow toggle in one transaction (no self-follow); a follow notifies the target, unfollow removes it; follower/following lists are available. Private-account approval does not exist. & \I\\
+\bottomrule
+\end{longtable}
+
+
+\section{Content, Engagement and Media}
+
+\begin{longtable}{@{}p{\dimexpr 0.1032\linewidth-2\tabcolsep\relax}p{\dimexpr 0.8129\linewidth-2\tabcolsep\relax}p{\dimexpr 0.0839\linewidth-2\tabcolsep\relax}@{}}
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Status}\\
+\midrule\endhead
+POST-1 & Create a post with a non-empty caption ($\leq$2200) and one image; the feed lists the newest 100 posts, excludes the viewer's archived posts and is readable without a session. & \I\\
+POST-2 & Authors edit and delete posts (media removed); others receive 404. Only the author archives/restores (others 403). & \I\\
+POST-3 & Like (idempotent, notifies author), save, list likers and saved posts. & \I\\
+POST-4 & Threaded comments (1--2000 chars; replies must target a comment of the same post); owners edit and delete their comments. & \I\\
+POST-5 & The share link \code{/post/<id>} has no matching client route (router defines \code{/update/:postId}). & \Pa\\
+STO-1 & Image/video stories expire after 24 h; the feed returns up to 300 unexpired stories (not limited to followed accounts). One view per viewer is recorded (not the owner's). & \I\\
+STO-2 & Only the owner lists viewers, replaces or deletes the story, and toggles highlights. Expired stories are filtered but never purged. & \Pa\\
+REL-1 & Upload a video reel ($\leq$50 MB) with caption, thumbnail and audio label; cursor-paginated feed (limit 1--50); like, save, comment (notifies creator). Reel comments cannot be edited or deleted. & \Pa\\
+NOT-1 & Notifications (follow, like, comment, reply, reel\_like, reel\_comment) are never created for one's own actions and are de-duplicated; members list the latest 100, read one/all, delete one; undoing a like or follow removes it. The client polls every 8 s. & \I\\
+MSG-1 & Start a 1:1 (reused if existing) or group conversation (1--19 others, default name ``TIET group''); read the last 200 messages; send text ($\leq$4000) or an image; unread tracking. Read receipts, typing indicators and message edit/delete are absent. & \I\\
+MED-1 & Accept PNG, JPEG, WebP, GIF (8 MB), MP4, WebM, QuickTime (50 MB) as data-URI or HTTPS URL; store in Cloudinary (\code{titalks/*} folders; production returns 503 without it); delete assets best-effort when content is removed. & \I\\
+CMP-1 & Pulse lists static events with topic filter and search; the campus map is illustrative; Patiala weather comes from Open-Meteo; light/dark theme persists in \code{localStorage}. & \Pa\\
+CMP-2 & ``Private account'' and push-notification switches are local state; \code{user\_settings} is never read. & \Pa\\
+OPS-1 & \code{/health} runs \code{SELECT 1}; \code{db:migrate} applies numbered migrations under an advisory lock and the API refuses to start without \code{001\_initial\_schema.sql}; seed, SQLite-import and media-migration scripts exist. & \I\\
+\bottomrule
+\end{longtable}
+
+
+\chapter{Other Nonfunctional Requirements}
+\section{Performance}
+List endpoints are bounded (feed, people, notifications 100; stories 300; messages 200; reels 1--50 per page). The database pool defaults to 10 connections, and routes other than Home are lazy-loaded. The client polls at 1.5--8 s intervals, which must fit within the 300 requests/min/IP limit. Known limits: per-conversation queries follow an N+1 pattern, and media travel as base64 JSON through the API. No load tests exist; a target of 500 ms at the 95th percentile for 100 concurrent users is recommended but unmeasured.
+
+\section{Security}
+\begin{longtable}{@{}p{\dimexpr 0.1032\linewidth-2\tabcolsep\relax}p{\dimexpr 0.8129\linewidth-2\tabcolsep\relax}p{\dimexpr 0.0839\linewidth-2\tabcolsep\relax}@{}}
+\toprule
+\textbf{ID} & \textbf{Requirement} & \textbf{Status}\\
+\midrule\endhead
+SEC-1 & Registration limited to verified \code{@thapar.edu} Google identities. & \I\\
+SEC-2 & Passwords stored as salted scrypt hashes; session, registration and reset tokens are 256-bit random values stored as SHA-256 digests with expiry. & \I\\
+SEC-3 & CORS allow-list with credentials; state-changing requests with a disallowed \code{Origin} get 403. No CSRF token is validated (relies on SameSite and Origin). & \Pa\\
+SEC-4 & Rate limits: login and Google routes 30/15 min, reset request 5/15 min, all \code{/api} 300/min. & \I\\
+SEC-5 & Zod validation and parameterised SQL; generic errors; logs redact media, credentials and \code{DATABASE\_URL}. & \I\\
+SEC-6 & Server-side authorisation for ownership, membership, recipient and story viewers; production refuses to start without \code{FRONTEND\_URL} or Cloudinary keys. & \I\\
+SEC-7 & Helmet is enabled but its Content-Security-Policy is disabled; a CSP is recommended. & \Pa\\
+SEC-8 & \textbf{Finding:} feed, comments, likes, reels and profiles are readable without a session, which conflicts with the campus-only goal and the unenforced private-account switch. No moderation or reporting exists. & Review\\
+\bottomrule
+\end{longtable}
+
+\section{Quality Attributes}
+\textbf{Reliability:} transactions for multi-row changes, idempotent inserts, container health check, restart policy. \textbf{Availability:} one API instance and one database; no failover. \textbf{Usability:} responsive layout, dark mode, loading/empty/error states, keyboard-navigable dialogs, reduced-motion support. \textbf{Maintainability:} typed client and SQL migrations, but \code{App.tsx} holds most state and \code{server.js}/\code{server.pg.js} duplicate routes. \textbf{Testability:} Vitest and Testing Library (client), PGlite schema test (API); CI covers the client only. \textbf{Accessibility:} ARIA labels and dialog roles; no formal WCAG audit. \textbf{Localisation:} English only.
+
+\section{Business Rules}
+\begin{enumerate}[label=BR-\arabic*,leftmargin=1.4cm]
+  \item Only verified \code{@thapar.edu} holders may register; e-mail and username are unique.
+  \item Limits: caption 2200, bio 150, comment 1--2000, message 4000 characters; images 8 MB, videos 50 MB; reels must be video.
+  \item Stories leave feeds after 24 h; highlights keep a reference to the story row.
+  \item Only the author/creator/owner may edit, delete or archive content; only the story owner sees viewers.
+  \item No self-follow or self-message; follows are one-way and unique.
+  \item A conversation has 2--20 members; a 1:1 pair has at most one conversation.
+  \item Sessions last 7 days, Google registration 10 minutes, reset links 15 minutes.
+  \item Deleting a user cascades to owned content; notifications keep a null actor shown as ``Former member''.
+\end{enumerate}
+
+\chapter{Other Requirements}
+\begin{enumerate}
+  \item Project documentation will be kept up to date as the implementation evolves.
+  \item Settings switches, real account deletion and reset e-mail are not implemented.
+  \item Public read access and the disabled CSP should be reviewed against the campus-only goal.
+  \item Additional profile details and automatic clean-up of expired stories can be added in future versions.
+  \item Content moderation and verification rules are kept simple in this version and can be extended later.
+  \item TiTalks is a long-running product and will need periodic maintenance and refactoring as requirements change.
+\end{enumerate}
+
+\chapter*{References}
+\begin{enumerate}[label={[\arabic*]},leftmargin=1cm]
+  \item TiTalks source archive \code{UCS503-project.zip} (\code{api/}, \code{code/web/}, \code{docs/}).
+  \item IEEE Std 830-1998; ISO/IEC/IEEE 29148:2018, Requirements Engineering.
+  \item Google Identity, OAuth 2.0 for Web Server Applications; Cloudinary Node.js SDK; Open-Meteo Forecast API; PostgreSQL documentation.
+\end{enumerate}
+
+\end{document}
