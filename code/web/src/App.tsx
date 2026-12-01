@@ -36,6 +36,7 @@ import { StatePanel } from "./components/ui/StatePanel";
 import { LiveWeather } from "./components/ui/LiveWeather";
 import { MotionReveal } from "./components/ui/Motion";
 import { ScrollProgress } from "./components/ui/ScrollProgress";
+import { Footer } from "./components/layout/Footer";
 import {
   authenticate as authenticateWithApi,
   apiUrl,
@@ -735,6 +736,7 @@ function App() {
         </Routes>
         </MotionReveal>
       </Suspense>
+      <Footer />
       <MobileNavigation
         activeNav={activeNav}
         user={user}
