@@ -48,8 +48,24 @@ app.use("/api/auth/password-reset/request",rateLimit({windowMs:15*60_000,limit:5
 app.use("/api/auth/google",rateLimit({windowMs:15*60_000,limit:30,standardHeaders:"draft-8",legacyHeaders:false}));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: "draft-8", legacyHeaders: false, skip: (req) => req.path === "/health" }));
 
-const userSchema = z.object({ name: z.string().trim().min(2).max(80), username: z.string().trim().transform((v) => v.replace(/^@/, "").toLowerCase()).regex(/^[a-z0-9._]{3,30}$/), email: z.string().trim().email().transform((v) => v.toLowerCase()), password: z.string().min(8).max(256), branch: z.string().trim().max(100).optional(), year: z.string().trim().max(50).optional() });
-const profileSchema = z.object({ name: z.string().trim().min(2).max(80), username: z.string().trim().transform((v) => v.replace(/^@/, "").toLowerCase()).regex(/^[a-z0-9._]{3,30}$/), bio: z.string().trim().max(150), avatar: z.string().max(10_000_000) });
+
+const userSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  username: z.string().trim().regex(/^@?[a-z0-9._]{3,30}$/i).transform((v) => v.replace(/^@/, "").toLowerCase()),
+  email: z.string().trim().email().transform((v) => v.toLowerCase()),
+  password: z.string().min(8).max(256),
+  branch: z.string().trim().max(100).optional(),
+  year: z.string().trim().max(50).optional()
+});
+
+const profileSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  username: z.string().trim().regex(/^@?[a-z0-9._]{3,30}$/i).transform((v) => v.replace(/^@/, "").toLowerCase()),
+  bio: z.string().trim().max(150),
+  avatar: z.string().max(10_000_000)
+});
+
+
 const sessionToken = (req) => cookie(req.headers.cookie, cookieName);
 const issueSession = async (res, userId) => {
   const token = randomBytes(32).toString("base64url");
