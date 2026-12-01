@@ -1,0 +1,29 @@
+{
+  "name": "@titalks/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "db:migrate": "node --env-file-if-exists=.env src/migrate.js",
+    "db:status": "node --env-file-if-exists=.env src/db-status.js",
+    "db:import-sqlite": "node --env-file-if-exists=.env src/import-sqlite.js",
+    "db:seed": "node --env-file-if-exists=.env src/seed.js",
+    "media:migrate": "node --env-file-if-exists=.env src/migrate-media.js",
+    "test": "node test/postgres-schema.test.js"
+  },
+  "description": "TiTalks API with SQLite local development and PostgreSQL production persistence",
+  "dependencies": {
+    "cloudinary": "^2.11.0",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
+  }
+}

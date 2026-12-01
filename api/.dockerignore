@@ -1,0 +1,15 @@
+node_modules
+.env
+.env.*
+!.env.example
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
+data/*.json
+*.log
+coverage
+dist
+test-results
+playwright-report
+.git
+.github

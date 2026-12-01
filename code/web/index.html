@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050505" />
+    <meta name="description" content="titalks — your verified TIET campus network." />
+    <meta property="og:title" content="titalks" />
+    <meta property="og:description" content="Campus life, without the noise." />
+    <link rel="icon" href="/titalks-icon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/titalks-icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/titalks-icon-180.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script>
+      if (localStorage.getItem("titalks-theme-v1") === "dark") document.documentElement.classList.add("dark");
+    </script>
+    <title>titalks</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

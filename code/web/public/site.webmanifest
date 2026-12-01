@@ -1,0 +1,13 @@
+{
+  "name": "titalks",
+  "short_name": "titalks",
+  "description": "Your verified TIET campus network.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#ed111c",
+  "icons": [
+    { "src": "/titalks-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/titalks-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

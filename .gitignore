@@ -1,0 +1,14 @@
+﻿node_modules/
+dist/
+.vite/
+*.log
+*.tsbuildinfo
+.env
+.env.local
+api/.env
+__pycache__/
+.venv/
+site/
+api/data/*.sqlite
+api/data/*.sqlite-shm
+api/data/*.sqlite-wal

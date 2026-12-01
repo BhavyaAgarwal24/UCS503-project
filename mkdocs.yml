@@ -1,0 +1,14 @@
+﻿site_name: TiTalks | UCS503 Software Engineering
+site_description: Project documentation for the TiTalks campus social prototype
+
+nav:
+  - Home: README.md
+  - Product: docs/PRODUCT.md
+  - Architecture: docs/ARCHITECTURE.md
+  - Components: docs/COMPONENTS.md
+  - User flows: docs/USER_FLOWS.md
+  - Development: docs/DEVELOPMENT.md
+  - Roadmap: docs/ROADMAP.md
+
+theme:
+  name: readthedocs
