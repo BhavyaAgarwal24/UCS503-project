@@ -177,13 +177,14 @@ function ReelCard({
               {reel.official ? <Check className="text-[#ff4f58]" size={15}/> : null}
               {!own ? <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${joined ? "bg-white text-black" : "bg-[#ed111c] text-white"}`}>{joined ? "Following" : "Follow"}</span> : null}
             </button>
-            <p className="mt-3 text-sm leading-5 text-white/90">{reel.caption}</p>
+            {reel.caption ? <p data-testid="reel-caption" className="mt-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-5 text-white/90 [overflow-wrap:anywhere]">{reel.caption}</p> : null}
             <button
               type="button"
               className="mt-3 flex max-w-full items-center gap-2 rounded-sm bg-black/45 px-3 py-2 text-left text-white/90 backdrop-blur-md transition active:scale-[.98] motion-reduce:transform-none motion-reduce:transition-none"
               onClick={onToggleMute}
               aria-pressed={!muted}
-              aria-label={`${muted ? "Turn sound on" : "Mute sound"}. Sound: ${reel.audio}`}
+              aria-label={`Sound: ${reel.audio}`}
+              title={muted ? "Turn sound on" : "Mute sound"}
             >
               {muted ? <VolumeX className="shrink-0" size={14}/> : <Volume2 className="shrink-0" size={14}/>}
               <span className="min-w-0"><small className="block text-[8px] font-bold uppercase tracking-[.16em] text-white/55">{muted ? "Muted · tap for sound" : "Sound on"}</small><strong className="block truncate text-[10px] font-medium">{reel.audio || "Original campus audio"}</strong></span>
@@ -198,7 +199,7 @@ function ReelCard({
         </MotionReveal>
         <aside className="hidden pb-4 md:block">
           <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#ed111c]">Now playing</p>
-          <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-.03em]">Campus, in motion.</h2>
+          {reel.caption ? <h2 data-testid="reel-caption-side" className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-serif text-2xl leading-tight tracking-[-.02em] [overflow-wrap:anywhere]">{reel.caption}</h2> : null}
           <p className="mt-3 text-xs leading-5 text-neutral-500">Scroll for the next moment. Official institute stories and student uploads live together here.</p>
           <div className="mt-7 h-px bg-black/10 dark:bg-white/10"/>
           <p className="mt-5 text-[10px] text-neutral-500">{reel.official ? "Published by TIET" : "Shared by the campus community"}</p>
