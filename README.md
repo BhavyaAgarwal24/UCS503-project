@@ -22,4 +22,5 @@ To populate a local development database with campus accounts and social activit
 
 Build the production bundle with `npm run build` from `code/web`. Run the complete frontend quality gate with `npm run test:all` there.
 
-Start with [docs/README.md](docs/README.md) for the active documentation and [docs/CONTENT.md](docs/CONTENT.md) for content sourcing and mock-data boundaries.
+Start with [docs/README.md](docs/README.md) for the active documentation and [docs/CONTENT.md](docs/CONTENT.md) for content sourcing and mock-data boundariess.
+
