@@ -103,6 +103,13 @@ const safeError = (error) => {
   if (error?.code === "MEDIA_NOT_CONFIGURED") return { status: 503, message: "Media uploads are not configured on this server." };
   return { status: 500, message: "The server could not complete this request." };
 };
+const stageError = (stage, error) => Object.assign(error instanceof Error ? error : new Error(String(error?.message ?? "Unknown error")), { stage, code: error?.code, http_code: error?.http_code });
+const sanitizeMessage = (message) => {
+  let value = String(message ?? "").slice(0, 300).replace(/data:[^;\s]+;base64,[A-Za-z0-9+/=]+/g, "[media]").replace(/https?:\/\/[^\s]*@[^\s]*/g, "[url]");
+  for (const secret of [process.env.CLOUDINARY_API_SECRET, process.env.CLOUDINARY_API_KEY, process.env.DATABASE_URL]) if (secret) value = value.split(secret).join("[redacted]");
+  return value;
+};
+const logStageFailure = (route, error) => error.statusCode < 500 ? undefined : console.error(JSON.stringify({ event: "request_stage_failed", route, stage: error.stage, name: error.name, code: error.code ?? error.http_code ?? null, message: sanitizeMessage(error.message) }));
 const passwordDigest = (password, salt) => scryptSync(password, salt, 64).toString("hex");
 const validPassword = (user, password) => {
   if (!user || typeof password !== "string") return false;
@@ -414,9 +421,14 @@ app.delete("/api/comments/:id", requireUser, asyncRoute(async (req, res) => {
 const storyShape = (row) => ({ id: Number(row.id), name: row.username, username: row.username, avatar: row.avatar ?? "/avatar-blank.svg", image: row.media_url, mediaType: row.media_type, mine: Boolean(row.mine), own: Boolean(row.mine), viewed: Boolean(row.viewed), views: Number(row.views ?? 0), highlighted: Boolean(row.highlighted), createdAt: row.created_at, expiresAt: row.expires_at });
 app.post("/api/stories", requireUser, asyncRoute(async (req, res) => {
   const isVideo = req.body?.mediaType === "video";
-  const media = await saveMedia(req.body?.image, { folder: "titalks/stories", video: isVideo });
-  const result = await pool.query(`INSERT INTO stories(user_id,media_url,media_public_id,media_type)
+  let media;
+  try { media = await saveMedia(req.body?.image, { folder: "titalks/stories", video: isVideo }); }
+  catch (error) { const staged = stageError("cloudinary_upload", error); logStageFailure("POST /api/stories", staged); throw staged; }
+  let result;
+  try {
+    result = await pool.query(`INSERT INTO stories(user_id,media_url,media_public_id,media_type)
     VALUES($1,$2,$3,$4) RETURNING *`, [req.user.id, media.url, media.publicId, media.type]);
+  } catch (error) { const staged = stageError("postgres_insert", error); logStageFailure("POST /api/stories", staged); throw staged; }
   res.status(201).json({ story: storyShape({ ...result.rows[0], username: req.user.username, avatar: req.user.avatar, mine: true }) });
 }));
 app.get("/api/stories/feed", requireUser, asyncRoute(async (req, res) => {
