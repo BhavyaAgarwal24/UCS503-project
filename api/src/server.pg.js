@@ -48,8 +48,24 @@ app.use("/api/auth/password-reset/request",rateLimit({windowMs:15*60_000,limit:5
 app.use("/api/auth/google",rateLimit({windowMs:15*60_000,limit:30,standardHeaders:"draft-8",legacyHeaders:false}));
 app.use("/api", rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: "draft-8", legacyHeaders: false, skip: (req) => req.path === "/health" }));
 
-const userSchema = z.object({ name: z.string().trim().min(2).max(80), username: z.string().trim().transform((v) => v.replace(/^@/, "").toLowerCase()).regex(/^[a-z0-9._]{3,30}$/), email: z.string().trim().email().transform((v) => v.toLowerCase()), password: z.string().min(8).max(256), branch: z.string().trim().max(100).optional(), year: z.string().trim().max(50).optional() });
-const profileSchema = z.object({ name: z.string().trim().min(2).max(80), username: z.string().trim().transform((v) => v.replace(/^@/, "").toLowerCase()).regex(/^[a-z0-9._]{3,30}$/), bio: z.string().trim().max(150), avatar: z.string().max(10_000_000) });
+
+const userSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  username: z.string().trim().regex(/^@?[a-z0-9._]{3,30}$/i).transform((v) => v.replace(/^@/, "").toLowerCase()),
+  email: z.string().trim().email().transform((v) => v.toLowerCase()),
+  password: z.string().min(8).max(256),
+  branch: z.string().trim().max(100).optional(),
+  year: z.string().trim().max(50).optional()
+});
+
+const profileSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  username: z.string().trim().regex(/^@?[a-z0-9._]{3,30}$/i).transform((v) => v.replace(/^@/, "").toLowerCase()),
+  bio: z.string().trim().max(150),
+  avatar: z.string().max(10_000_000)
+});
+
+
 const sessionToken = (req) => cookie(req.headers.cookie, cookieName);
 const issueSession = async (res, userId) => {
   const token = randomBytes(32).toString("base64url");
@@ -87,6 +103,13 @@ const safeError = (error) => {
   if (error?.code === "MEDIA_NOT_CONFIGURED") return { status: 503, message: "Media uploads are not configured on this server." };
   return { status: 500, message: "The server could not complete this request." };
 };
+const stageError = (stage, error) => Object.assign(error instanceof Error ? error : new Error(String(error?.message ?? "Unknown error")), { stage, code: error?.code, http_code: error?.http_code });
+const sanitizeMessage = (message) => {
+  let value = String(message ?? "").slice(0, 300).replace(/data:[^;\s]+;base64,[A-Za-z0-9+/=]+/g, "[media]").replace(/https?:\/\/[^\s]*@[^\s]*/g, "[url]");
+  for (const secret of [process.env.CLOUDINARY_API_SECRET, process.env.CLOUDINARY_API_KEY, process.env.DATABASE_URL]) if (secret) value = value.split(secret).join("[redacted]");
+  return value;
+};
+const logStageFailure = (route, error) => error.statusCode < 500 ? undefined : console.error(JSON.stringify({ event: "request_stage_failed", route, stage: error.stage, name: error.name, code: error.code ?? error.http_code ?? null, message: sanitizeMessage(error.message) }));
 const passwordDigest = (password, salt) => scryptSync(password, salt, 64).toString("hex");
 const validPassword = (user, password) => {
   if (!user || typeof password !== "string") return false;
@@ -398,9 +421,14 @@ app.delete("/api/comments/:id", requireUser, asyncRoute(async (req, res) => {
 const storyShape = (row) => ({ id: Number(row.id), name: row.username, username: row.username, avatar: row.avatar ?? "/avatar-blank.svg", image: row.media_url, mediaType: row.media_type, mine: Boolean(row.mine), own: Boolean(row.mine), viewed: Boolean(row.viewed), views: Number(row.views ?? 0), highlighted: Boolean(row.highlighted), createdAt: row.created_at, expiresAt: row.expires_at });
 app.post("/api/stories", requireUser, asyncRoute(async (req, res) => {
   const isVideo = req.body?.mediaType === "video";
-  const media = await saveMedia(req.body?.image, { folder: "titalks/stories", video: isVideo });
-  const result = await pool.query(`INSERT INTO stories(user_id,media_url,media_public_id,media_type)
+  let media;
+  try { media = await saveMedia(req.body?.image, { folder: "titalks/stories", video: isVideo }); }
+  catch (error) { const staged = stageError("cloudinary_upload", error); logStageFailure("POST /api/stories", staged); throw staged; }
+  let result;
+  try {
+    result = await pool.query(`INSERT INTO stories(user_id,media_url,media_public_id,media_type)
     VALUES($1,$2,$3,$4) RETURNING *`, [req.user.id, media.url, media.publicId, media.type]);
+  } catch (error) { const staged = stageError("postgres_insert", error); logStageFailure("POST /api/stories", staged); throw staged; }
   res.status(201).json({ story: storyShape({ ...result.rows[0], username: req.user.username, avatar: req.user.avatar, mine: true }) });
 }));
 app.get("/api/stories/feed", requireUser, asyncRoute(async (req, res) => {
